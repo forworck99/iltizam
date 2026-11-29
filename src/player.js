@@ -1,10 +1,19 @@
-// واجهة المتسابق: يسجّل يومه ويرى نقاطه هو فقط
+// واجهة المتسابق: بسيطة، يسجّل يومه بالأزرار ويرى نقاطه فورًا وبدقة
 import { esc, N, add, dm, dn, deadline, ymdTZ } from './util.js';
 import { withDefaults, weekDays, weekSummary, score, LV } from './stats.js';
-import { $, $$, toast, errMsg, slider, bindSlider, weekTable, rulesCard, resultsCard } from './ui.js';
+import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, resultsCard } from './ui.js';
+
+const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
+const taskLv = (t, x) => (x >= +t.full ? 3 : x >= +t.mid ? 2 : x >= +t.min ? 1 : 0);
+const hizb = (n) => {
+  n = Math.max(0, Math.floor(+n || 0)); if (!n) return '';
+  const h = Math.floor(n / 8), r = n % 8;
+  const rt = { 2: 'ربع', 4: 'نصف', 6: 'ثلاثة أرباع' }[r] || (r === 1 ? 'ثمن' : r ? `${r} أثمان` : '');
+  return 'يساوي ' + [h ? `${h} حزب` : '', h ? rt : (rt ? rt + ' حزب' : '')].filter(Boolean).join(' و');
+};
 
 export function startPlayer(store, user, main) {
-  const st = { cfg: null, me: undefined, events: [], exc: {}, results: [], selD: null, draft: null, loaded: 0 };
+  const st = { cfg: null, me: undefined, events: [], exc: {}, results: [], selD: null, draft: null, loaded: 0, saved: null };
   const unsub = [];
   const ready = () => { if (st.loaded >= 4) render(); };
   const once = (f) => { let d = false; return (x) => { f(x); if (!d) { d = true; st.loaded++; } ready(); }; };
@@ -18,57 +27,108 @@ export function startPlayer(store, user, main) {
 
   function render() {
     const c = withDefaults(st.cfg);
-    if (!st.me) return renderName(c);
+    if (!st.me) return renderName();
     const now = Date.now(), td = ymdTZ(now);
     const days = weekDays(c).filter((d) => d <= td);
     const r = weekSummary(st.events, st.exc, c, now);
     if (!days.length) {
-      main.innerHTML = `<section class="card"><h2>أهلًا ${esc(st.me.name)}</h2><p>يبدأ الأسبوع ${esc(dn(c.weekStart))} ${N(dm(c.weekStart))}.</p></section>${resultsCard(st.results)}${rulesCard(c)}`;
-      return;
+      main.innerHTML = `<section class="card"><h2>أهلًا ${esc(st.me.name)}</h2><p>يبدأ التحدي ${esc(dn(c.weekStart))} ${N(dm(c.weekStart))}.</p></section>${more(c)}`;
+      return bindMore();
     }
     const byDate = {}; for (const x of r.rows) byDate[x.d] = x;
+    const y = add(td, -1);
     if (!st.selD || !days.includes(st.selD)) {
-      const y = add(td, -1);
-      st.selD = days.includes(y) && !byDate[y].logged && now < deadline(y) ? y : td;
+      st.selD = days.includes(y) && !byDate[y].logged ? y : td;
       st.draft = null;
     }
     const info = byDate[st.selD];
     const locked = info.logged && !info.late && now > deadline(st.selD);
     if (!st.draft) st.draft = Object.assign({}, (info.used && info.used.v) || {});
-    const s = score(st.draft, c);
     const lateNow = now > deadline(st.selD);
+    const older = days.filter((d) => d !== td && d !== y).reverse();
+    const dayBtn = (d, label) => `<button class="${d === st.selD ? 'on' : ''}" data-day="${d}"><b>${label}</b><span>${esc(dn(d))} ${N(dm(d))}</span>${byDate[d].logged ? '<i>✓</i>' : ''}</button>`;
 
     main.innerHTML = `
     <section class="card hero">
-      <div class="row between"><h2>تسجيل يوم</h2><span class="note">${esc(st.me.name)}</span></div>
-      <label for="ds">اليوم</label>
-      <select id="ds">${days.slice().reverse().map((d) => `<option value="${d}" ${d === st.selD ? 'selected' : ''}>${dn(d)} ${dm(d)}${byDate[d].logged ? ' ✓' : ''}</option>`).join('')}</select>
-      ${c.tasks.map((t) => `<div class="task"><div><b>${esc(t.name)}</b><small>بال${esc(t.unit)} · الأدنى ${N(t.min)} · المتوسط ${N(t.mid)} · الكامل ${N(t.full)}</small></div>
-        <input type="number" inputmode="numeric" min="0" step="1" data-t="${esc(t.id)}" value="${esc(st.draft[t.id] ?? '')}" ${locked ? 'disabled' : ''} aria-label="${esc(t.name)}"></div>`).join('')}
-      <div class="big"><span><span class="pill l${s.l}" id="pl">${LV[s.l]}</span><br><span class="note" id="pb">مكافأة ${N(s.bonus)}</span></span><span><span class="n" id="pt">${s.total}</span> نقطة</span></div>
-      ${locked ? '<p class="note">انتهت مهلة هذا اليوم، فلا يمكن تعديله.</p>' : `${slider('sv', info.logged ? 'اسحب للتحديث' : 'اسحب للحفظ')}
-      <p class="note">${lateNow ? '⚠ مرّت مهلة هذا اليوم، فسيُسجَّل متأخرًا.' : 'المهلة: قبل نهاية ' + esc(dn(add(st.selD, 1)))}${info.edits ? ` · عُدّل ${N(info.edits)} مرة` : ''}</p>`}
+      <p class="hello">أهلًا <b>${esc(st.me.name)}</b>، سجّل يومك:</p>
+      <div class="days">${dayBtn(td, 'اليوم')}${days.includes(y) ? dayBtn(y, 'أمس') : ''}</div>
+      ${older.length ? `<select id="od" aria-label="يوم سابق"><option value="">يوم سابق من هذا الأسبوع…</option>${older.map((d) => `<option value="${d}" ${d === st.selD ? 'selected' : ''}>${dn(d)} ${dm(d)}${byDate[d].logged ? ' ✓' : ''}</option>`).join('')}</select>` : ''}
+      ${locked ? '<p class="lock">🔒 انتهت مهلة هذا اليوم، فلا يمكن تعديله.</p>' : lateNow ? '<p class="warn">⚠ مرّت مهلة هذا اليوم، فسيُسجَّل متأخرًا.</p>' : ''}
+      <div id="tasks">${c.tasks.map((t) => taskBox(t, st.draft[t.id], locked)).join('')}</div>
+      <div class="total" id="tot"></div>
+      ${locked ? '' : slider('sv', info.logged ? 'اسحب لحفظ التعديل' : 'اسحب للحفظ')}
+      <p class="note center">${locked ? '' : 'المهلة: قبل نهاية ' + esc(dn(add(st.selD, 1)))}</p>
     </section>
+    ${st.saved ? savedCard(c) : ''}
     <section class="card"><h2>أسبوعي</h2>
-      <div class="stats"><div><b class="n">${r.total}</b><span>نقاطي</span></div><div><b class="n">${r.lv[3]}</b><span>أيام كاملة</span></div><div><b class="n fine">${r.fines}</b><span>غراماتي بالدولار</span></div></div>
-      ${weekTable(r)}
-      <p class="note">نقاط المتسابق الآخر مخفية حتى يعلن المشرف النتائج.</p>
+      <div class="wk"><div><b class="n">${r.total}</b><span>نقطة هذا الأسبوع</span></div><div class="${r.fines ? 'bad' : ''}"><b class="n">${r.fines}</b><span>دولار غرامات</span></div></div>
+      <div class="strip">${weekDays(c).map((d) => { const x = byDate[d]; const cls = !x ? 'fut' : x.ex ? 'ex' : x.logged ? 'l' + x.s.l : x.pending ? 'pend' : 'miss'; return `<div class="${cls}" title="${esc(dn(d))}"><span>${esc(dn(d).replace(/^ال/, ''))}</span><b class="n">${x && x.logged ? x.s.total : '–'}</b></div>`; }).join('')}</div>
+      <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="miss">ناقص</span></div>
+      <p class="note">نقاط المتسابق الآخر مخفية حتى تُعلن النتائج.</p>
     </section>
-    ${resultsCard(st.results)}${rulesCard(c)}`;
+    ${more(c)}`;
 
-    $('#ds').onchange = (e) => { st.selD = e.target.value; st.draft = null; render(); };
-    for (const i of $$('[data-t]', main)) i.oninput = () => {
-      st.draft[i.dataset.t] = i.value === '' ? '' : Math.max(0, Math.floor(+i.value || 0));
-      const s2 = score(st.draft, c);
-      $('#pt').textContent = s2.total; $('#pl').textContent = LV[s2.l]; $('#pl').className = 'pill l' + s2.l; $('#pb').innerHTML = 'مكافأة ' + N(s2.bonus);
+    const upd = () => {
+      for (const t of c.tasks) {
+        const box = main.querySelector(`[data-box="${String(t.id).replace(/["\\]/g, "")}"]`); if (!box) continue;
+        const x = Math.max(0, Math.floor(+st.draft[t.id] || 0)), l = taskLv(t, x);
+        box.querySelector('.tp').innerHTML = `${N(taskPts(t, x))} نقطة`;
+        box.querySelector('.bar i').style.width = Math.min(100, (x / (+t.full || 1)) * 100) + '%';
+        box.querySelector('.bar').className = 'bar b' + l;
+        box.querySelector('.hz').textContent = t.unit === 'ثمن' ? hizb(x) : '';
+        for (const ch of box.querySelectorAll('[data-set]')) ch.classList.toggle('on', +ch.dataset.v === x);
+      }
+      const s = score(st.draft, c);
+      $('#tot').innerHTML = `<div><span class="pill l${s.l}">${LV[s.l]}</span><span class="note">${s.bonus ? 'مع مكافأة ' + N(s.bonus) : s.l === 0 ? 'لم تبلغ الحد الأدنى بعد' : 'بلا مكافأة'}</span></div><div><b class="n">${s.total}</b> نقطة</div>`;
     };
+    upd();
+
+    for (const b of $$('[data-day]', main)) b.onclick = () => { st.selD = b.dataset.day; st.draft = null; st.saved = null; render(); };
+    const od = $('#od'); if (od) od.onchange = () => { if (od.value) { st.selD = od.value; st.draft = null; st.saved = null; render(); } };
+    for (const box of $$('[data-box]', main)) {
+      const id = box.dataset.box, inp = box.querySelector('input'), t = c.tasks.find((k) => k.id === id);
+      const set = (v) => { v = Math.max(0, Math.min(9999, Math.floor(+v || 0))); st.draft[id] = v; inp.value = v; upd(); };
+      box.querySelector('.minus').onclick = () => set((+st.draft[id] || 0) - 1);
+      box.querySelector('.plus').onclick = () => set((+st.draft[id] || 0) + 1);
+      for (const ch of box.querySelectorAll('[data-set]')) ch.onclick = () => set(t[ch.dataset.set]);
+      inp.oninput = () => { st.draft[id] = inp.value === '' ? '' : Math.max(0, Math.floor(+inp.value || 0)); upd(); };
+      inp.onfocus = () => inp.select();
+    }
     bindSlider($('#sv'), async () => {
       const v = {}; for (const t of c.tasks) v[t.id] = Math.max(0, Math.floor(+st.draft[t.id] || 0));
-      const same = info.used && c.tasks.every((t) => (+info.used.v[t.id] || 0) === v[t.id]);
-      if (same) { toast('لم يتغير شيء'); return; }
-      try { await store.addLog(user.uid, st.selD, v); toast('✅ تم الحفظ'); } catch (e) { toast(errMsg(e)); }
+      if (info.used && c.tasks.every((t) => (+info.used.v[t.id] || 0) === v[t.id])) { toast('لم يتغير شيء'); return; }
+      try { await store.addLog(user.uid, st.selD, v); st.saved = { d: st.selD, v }; toast('✅ تم الحفظ'); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      catch (e) { toast(errMsg(e)); }
     });
+    bindMore();
   }
+
+  function taskBox(t, val, locked) {
+    const v = val ?? '';
+    return `<div class="tk" data-box="${esc(t.id)}">
+      <div class="tk-h"><b>${esc(t.name)}</b><span class="tp"></span></div>
+      <div class="stp"><button class="minus" ${locked ? 'disabled' : ''} aria-label="إنقاص">−</button>
+        <label><input type="number" inputmode="numeric" min="0" step="1" value="${esc(v)}" placeholder="0" ${locked ? 'disabled' : ''} aria-label="${esc(t.name)}"><span>${esc(t.unit)}</span><small class="hz"></small></label>
+        <button class="plus" ${locked ? 'disabled' : ''} aria-label="زيادة">+</button></div>
+      <div class="bar"><i></i></div>
+      <div class="chips">${[['min', 'الأدنى'], ['mid', 'المتوسط'], ['full', 'الكامل']].map(([k, l]) => `<button data-set="${k}" data-v="${+t[k]}" ${locked ? 'disabled' : ''}>${l} ${N(t[k])}</button>`).join('')}</div>
+      <p class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</p>
+    </div>`;
+  }
+
+  function savedCard(c) {
+    const sv = st.saved, s = score(sv.v, c);
+    return `<section class="card done"><h2>✅ حُفظ يوم ${esc(dn(sv.d))} ${N(dm(sv.d))}</h2>
+      <table><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${N(sv.v[t.id])} ${esc(t.unit)}</td><td class="num">${N(taskPts(t, sv.v[t.id]))} نقطة</td></tr>`).join('')}
+      <tr><td>مكافأة ${esc(LV[s.l])}</td><td></td><td class="num">${N(s.bonus)} نقطة</td></tr>
+      <tr class="sum"><td>المجموع</td><td></td><td class="num">${N(s.total)} نقطة</td></tr></tbody></table></section>`;
+  }
+
+  function more(c) {
+    return `<details class="card"><summary><h2>النتائج</h2></summary>${resultsCard(st.results).replace(/^<section class="card"><h2>النتائج<\/h2>/, '').replace(/<\/section>$/, '')}</details>
+    <details class="card"><summary><h2>القواعد</h2></summary>${rulesCard(c).replace(/^<section class="card"><h2>[^<]*<\/h2>/, '').replace(/<\/section>$/, '')}</details>`;
+  }
+  function bindMore() {}
 
   function renderName() {
     main.innerHTML = `<section class="card"><h2>اسمك في التحدي</h2><label for="nm">الاسم</label><input id="nm" maxlength="40" autocomplete="nickname"><div class="row" style="margin-top:12px"><button id="nb">حفظ</button></div></section>`;

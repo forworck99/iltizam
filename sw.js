@@ -1,5 +1,5 @@
 // Service Worker: يحفظ واجهة التطبيق للعمل دون إنترنت
-const CACHE = 'iltizam-v1';
+const CACHE = 'iltizam-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
