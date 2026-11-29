@@ -1,5 +1,5 @@
 // واجهة المتسابق: بسيطة، يسجّل يومه بالأزرار ويرى نقاطه فورًا وبدقة
-import { esc, N, add, dm, dn, deadline, ymdTZ } from './util.js';
+import { esc, N, add, dm, dn, deadline, ymdTZ, fmtClock } from './util.js';
 import { withDefaults, weekDays, weekSummary, score, LV } from './stats.js';
 import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, resultsCard } from './ui.js';
 
@@ -57,11 +57,11 @@ export function startPlayer(store, user, main) {
       <div id="tasks">${c.tasks.map((t) => taskBox(t, st.draft[t.id], locked)).join('')}</div>
       <div class="total" id="tot"></div>
       ${locked ? '' : slider('sv', info.logged ? 'اسحب لحفظ التعديل' : 'اسحب للحفظ')}
-      <p class="note center">${locked ? '' : 'المهلة: قبل نهاية ' + esc(dn(add(st.selD, 1)))}</p>
+      <p class="note center">${locked ? '' : 'المهلة: قبل فجر ' + esc(dn(add(st.selD, 2))) + ' ' + N(fmtClock(deadline(st.selD)))}</p>
     </section>
     ${st.saved ? savedCard(c) : ''}
     <section class="card"><h2>أسبوعي</h2>
-      <div class="wk"><div><b class="n">${r.total}</b><span>نقطة هذا الأسبوع</span></div><div class="${r.fines ? 'bad' : ''}"><b class="n">${r.fines}</b><span>دولار غرامات</span></div></div>
+      <div class="wk"><div><b class="n">${r.total}</b><span>نقطة هذا الأسبوع</span></div><div class="${r.fines ? 'bad' : ''}"><b class="n">${r.fines}</b><span>غرامات</span></div></div>
       <div class="strip">${weekDays(c).map((d) => { const x = byDate[d]; const cls = !x ? 'fut' : x.ex ? 'ex' : x.logged ? 'l' + x.s.l : x.pending ? 'pend' : 'miss'; return `<div class="${cls}" title="${esc(dn(d))}"><span>${esc(dn(d).replace(/^ال/, ''))}</span><b class="n">${x && x.logged ? x.s.total : '–'}</b></div>`; }).join('')}</div>
       <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="miss">ناقص</span></div>
       <p class="note">نقاط المتسابق الآخر مخفية حتى تُعلن النتائج.</p>
