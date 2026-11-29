@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email == 'forworck56@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // المشرف: تحكم كامل
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    // إعدادات التحدي ونتائجه: يقرؤها كل من سجّل الدخول
+    match /config/{id} { allow read: if signedIn(); }
+    match /results/{id} { allow read: if signedIn(); }
+
+    // أيام العذر: يقرأ المتسابق أيامه فقط، ولا يكتبها
+    match /excuses/{uid} { allow read: if isSelf(uid); }
+
+    // المتسابق: يرى ملفه فقط، ولا يرى غيره
+    match /users/{uid} {
+      allow read: if isSelf(uid);
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.createdAt == request.time;
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 40;
+
+      // سجل «إضافة فقط»: لا تعديل ولا حذف، والوقت وقت الخادم
+      match /events/{eventId} {
+        allow read: if isSelf(uid);
+        allow create: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['type', 'date', 'v', 'ts'])
+          && request.resource.data.type == 'log'
+          && request.resource.data.date is string
+          && request.resource.data.date.size() == 10
+          && request.resource.data.v is map
+          && request.resource.data.v.size() <= 20
+          && request.resource.data.ts == request.time;
+      }
+    }
+  }
+}
