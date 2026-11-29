@@ -157,3 +157,24 @@ textarea:focus{outline:3px solid var(--gold);outline-offset:1px}
 .modal .box{background:var(--card);color:var(--ink);border-radius:18px;padding:20px;max-width:420px;width:100%;box-shadow:0 20px 50px #0006}
 .modal .box h2{color:var(--red)}
 ol.rules{padding-inline-start:26px}ol.rules li{margin:6px 0;padding-inline-start:4px}ol.rules li::marker{font-weight:700;color:var(--teal)}
+/* شارة الفوز */
+.winner{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;margin:4px 0 12px;border-radius:18px;position:relative;overflow:hidden;color:#fff;background:linear-gradient(135deg,#0f5c5a,#0f3d3e)}
+.winner:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.winner.final{background:linear-gradient(135deg,#c8962e,#a8761a)}
+.winner .medal{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:30px;background:#ffffff26;box-shadow:inset 0 0 0 3px #ffffff55}
+.winner .wtxt{flex:1;display:flex;flex-direction:column}.winner .wtxt b{font-size:20px}.winner .wtxt small{opacity:.9;font-size:14px}
+.winner .wtag{flex:none;font-size:13px;font-weight:700;padding:4px 12px;border-radius:99px;border:2px dashed #ffffffcc}
+.winner.final .wtag{border:0;background:#fff;color:#8a5f12}
+.winner::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,#ffffff40 50%,transparent 70%);transform:translateX(-120%)}
+@media(prefers-reduced-motion:no-preference){
+ .winner::after{animation:shine 3.2s ease-in-out infinite}
+ .winner.temp .wtag{animation:blink 1.6s ease-in-out infinite}
+ .winner .medal span{display:inline-block;animation:bob 2.4s ease-in-out infinite}
+ .winner.pop .medal{animation:pop .5s ease}
+ @keyframes shine{0%,60%{transform:translateX(-120%)}100%{transform:translateX(120%)}}
+ @keyframes blink{50%{opacity:.45}}
+ @keyframes bob{50%{transform:translateY(-3px) rotate(-6deg)}}
+ @keyframes pop{40%{transform:scale(1.25)}}
+}
+.confetti{position:fixed;z-index:30;width:8px;height:12px;border-radius:2px;pointer-events:none;animation:conf 1s ease-out forwards}
+@keyframes conf{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}

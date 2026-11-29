@@ -7,7 +7,8 @@ export const EDIT_MIN = 30; // دقائق التعديل الحر بعد أول 
 export const DEFAULT_CONFIG = {
   title: 'تحدي الالتزام',
   weekStart: '2026-11-29', // أول أسبوع في التحدي، ومنه تُحسب الأسابيع التالية تلقائيًا
-  bet: 30, penMin: 5000, penLate: 2500, bonusMid: 15, bonusFull: 30,
+  bet: 10000, penMin: 5000, penLate: 2500, bonusMid: 15, bonusFull: 30,
+  minWeeks: 10, deposit: 60000, payDays: 3, // قواعد التحدي كله
   tasks: [
     { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 6, mid: 15, full: 30, per: 1, pts: 1 },
     { id: 'dh', name: 'الذكر', unit: 'دقيقة', min: 6, mid: 20, full: 40, per: 2, pts: 1 },

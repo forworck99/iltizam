@@ -110,7 +110,12 @@ export function weekResults(ps, c) {
   if (!ps.length) return '<p class="note">لا تسجيلات في هذا الأسبوع.</p>';
   const sorted = ps.slice().sort((a, b) => b.r.total - a.r.total);
   const tie = sorted.length > 1 && sorted[0].r.total === sorted[1].r.total;
-  return `<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تأخير</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
+  const fin = !!c.finalAt, top = sorted[0];
+  const badge = sorted.length && top.r.total > 0 ? `<button type="button" class="winner ${fin ? 'final' : 'temp'}" aria-label="${tie ? 'تعادل' : 'الفائز ' + esc(top.name)}">
+      <span class="medal" aria-hidden="true"><span>${tie ? '🤝' : '🏆'}</span></span>
+      <span class="wtxt"><b>${tie ? 'تعادل' : esc(top.name)}</b><small>${tie ? 'النقاط متساوية' : `${N(top.r.total)} نقطة`}</small></span>
+      <span class="wtag">${fin ? '✓ معتمد' : 'مؤقت'}</span></button>` : '';
+  return `${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تأخير</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
     ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td><td class="num">${p.r.latePending ? N(p.r.latePending) : '–'}</td><td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
     ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div></div>`).join('')}
     <p class="note">${tie ? 'تعادل في النقاط. ' : ''}مجموع الرهان والغرامات: ${N(ps.reduce((a, p) => a + (+c.bet || 0) + p.r.fines, 0))}</p>`;
@@ -123,16 +128,23 @@ export function rulesCard(c) {
     <li>مكافأة المتوسط ${N(c.bonusMid)} نقطة، ومكافأة الكامل ${N(c.bonusFull)} نقطة، إذا بلغت كل المهام المستوى نفسه.</li>
     <li>أقصى ما يُحسب لكل مهمة هو حدها الكامل، وما زاد عليه لا يُحسب.</li>
     <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي.</li>
-    <li>غرامة النقص عن الأدنى: ${N(c.penMin)} عن كل يوم.</li>
-    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم خلال 24 ساعة بعد نهايته.</li>
+    <li>لا قضاء أبدًا: عمل كل يوم مستقل تمامًا عن غيره.</li>
+    <li>القيام يكون بين صلاة العشاء وصلاة الفجر فقط.</li>
+    <li>من منعه عذر من الصلاة، يقرأ ورد القيام قراءةً، ويُحسب له كاملًا.</li>
     <li>بعد أول حفظ: ${N(30)} دقيقة للتعديل الحر، ثم يُقفل اليوم.</li>
     <li>بعدها تصحيح واحد فقط: إن نقصت النقاط اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف، ويجب ذكر السبب.</li>
     <li>آخر يوم في الأسبوع يُسجَّل قبل نهاية الأسبوع، الساعة 6 صباحًا.</li>
-    <li>التسجيل بعد المهلة: نقاطه معلقة حتى يقرها المشرف، وعليه غرامة التأخر دائمًا، ويُحاسَب على الحد الأدنى بأرقامه.</li>
+    <li>غرامة النقص عن الأدنى: ${N(c.penMin)} عن كل يوم.</li>
+    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم خلال 24 ساعة بعد نهايته.</li>
+    <li>التسجيل بعد المهلة: نقاطه معلقة حتى يقرها المشرف، وعليه غرامة التأخر دائمًا، ويُحاسَب على الحد الأدنى بما يعتمده المشرف من أرقامه.</li>
     <li>اليوم الذي لا يُسجَّل: عليه غرامة التأخر فقط، ويمكن تسجيله متأخرًا حتى يعتمد المشرف النتائج النهائية للأسبوع.</li>
-    <li>الرهان: ${N(c.bet)} لكل متسابق.</li>
+    <li>الرهان أقله ${N(10000)} لكل متسابق، ويمكن زيادته باتفاق المتسابقَين. والرهان الحالي: ${N(c.bet)}.</li>
+    <li>الغرامات تُضاف إلى الرهان، ويأخذ الفائز المجموع كله في النهاية.</li>
+    <li>مدة التحدي ${N(c.minWeeks)} أسابيع على الأقل.</li>
+    <li>مبلغ مرهون قدره ${N(c.deposit)}، يأخذه المتسابق الآخر إذا توقف أحدهما قبل نهاية الأسابيع ${N(c.minWeeks)}.</li>
+    <li>من تأخر في دفع غراماته ومستحقاته ${N(c.payDays)} أيام بعد نهاية الأسبوع، يُعدّ منسحبًا تلقائيًا، ويأخذ الآخر المبلغ المرهون.</li>
     <li>نقاط كل متسابق مخفية عن الآخر حتى نهاية الأسبوع، ثم تظهر النتائج للجميع تلقائيًا.</li>
-  </ol>`;
+</ol>`;
 }
 
 export function resultsList(results) {
@@ -145,3 +157,22 @@ export function resultsList(results) {
 
 export const weekLabel = (ws) => `${N(dm(ws))} إلى ${N(dm(add(ws, 6)))}`;
 export const dayLabel = (d) => `${esc(dn(d))} ${N(dm(d))}`;
+
+// احتفال عند لمس شارة الفوز
+const COLORS = ['#c8962e', '#0f5c5a', '#e0912f', '#ffffff', '#5fc4bd'];
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+  const w = e.target.closest && e.target.closest('.winner');
+  if (!w) return;
+  w.classList.remove('pop'); void w.offsetWidth; w.classList.add('pop');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = w.getBoundingClientRect();
+  for (let i = 0; i < 28; i++) {
+    const p = document.createElement('i');
+    p.className = 'confetti';
+    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 90;
+    p.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;background:${COLORS[i % COLORS.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d - 40}px;--r:${Math.random() * 540}deg`;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 1100);
+  }
+  if (navigator.vibrate) try { navigator.vibrate([10, 40, 10]); } catch { /* لا شيء */ }
+});

@@ -200,6 +200,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       <section class="card"><h2>إعدادات عامة</h2>
         <label for="g_anchor">بداية أول أسبوع في التحدي</label><input id="g_anchor" type="date" value="${esc(t.weekStart)}">
         <p class="note">منه تُحسب الأسابيع تلقائيًا كل 7 أيام. لا تغيّره بعد بدء التحدي.</p>
+        <div class="grid3"><div><label for="g_mw">مدة التحدي بالأسابيع</label><input id="g_mw" type="number" min="1" inputmode="numeric" value="${esc(t.minWeeks)}"></div><div><label for="g_dep">المبلغ المرهون</label><input id="g_dep" type="number" min="0" inputmode="numeric" value="${esc(t.deposit)}"></div><div><label for="g_pd">مهلة الدفع بالأيام</label><input id="g_pd" type="number" min="0" inputmode="numeric" value="${esc(t.payDays)}"></div></div>
         <div class="row mt"><button class="ghost" id="gs">حفظ</button></div></section>`;
 
     for (const b of $$('[data-ew]', main)) b.onclick = () => { st.editWeek = b.dataset.ew; st.edit = null; renderSettings(); };
@@ -222,7 +223,8 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     });
     twoStep($('#gs'), 'اضغط مرة أخرى للحفظ', async () => {
       const a = $('#g_anchor').value; if (!a) return toast('اختر التاريخ');
-      try { await store.saveConfig(Object.assign({}, JSON.parse(JSON.stringify(T())), { weekStart: a })); st.ensured = false; toast('✅ حُفظ'); } catch (e) { toast(errMsg(e)); }
+      const num = (id) => Math.max(0, Math.floor(+$(id).value || 0));
+      try { await store.saveConfig(Object.assign({}, JSON.parse(JSON.stringify(T())), { weekStart: a, minWeeks: num('#g_mw') || 10, deposit: num('#g_dep'), payDays: num('#g_pd') })); st.ensured = false; toast('✅ حُفظ'); } catch (e) { toast(errMsg(e)); }
     });
   }
 
