@@ -1,5 +1,5 @@
 // واجهة المتسابق: بسيطة، يسجّل يومه بالأزرار ويرى نقاطه فورًا وبدقة
-import { esc, N, add, dm, dn, deadline, ymdTZ, fmtClock } from './util.js';
+import { esc, N, add, dm, dn, deadline, ymdTZ } from './util.js';
 import { withDefaults, weekDays, weekSummary, score, LV } from './stats.js';
 import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, resultsCard } from './ui.js';
 
@@ -57,7 +57,7 @@ export function startPlayer(store, user, main) {
       <div id="tasks">${c.tasks.map((t) => taskBox(t, st.draft[t.id], locked)).join('')}</div>
       <div class="total" id="tot"></div>
       ${locked ? '' : slider('sv', info.logged ? 'اسحب لحفظ التعديل' : 'اسحب للحفظ')}
-      <p class="note center">${locked ? '' : 'المهلة: قبل فجر ' + esc(dn(add(st.selD, 2))) + ' ' + N(fmtClock(deadline(st.selD)))}</p>
+      <p class="note center">${locked ? '' : 'المهلة: قبل الساعة 6 صباح ' + esc(dn(add(st.selD, 2)))}</p>
     </section>
     ${st.saved ? savedCard(c) : ''}
     <section class="card"><h2>أسبوعي</h2>

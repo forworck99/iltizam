@@ -61,9 +61,9 @@ export function rulesCard(c) {
   return `<section class="card"><h2>المستويات والنقاط</h2><table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} نقطة لكل ${N(t.per)} ${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}</tbody></table>
   <ul class="rules">
     <li>مكافأة المتوسط ${N(c.bonusMid)} نقطة، ومكافأة الكامل ${N(c.bonusFull)} نقطة، إذا بلغت كل المهام المستوى نفسه.</li>
-    <li>اليوم يبدأ من صلاة الفجر إلى صلاة الفجر التالية، بتوقيت سياتل.</li>
+    <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي.</li>
     <li>غرامة النقص عن الأدنى: ${N(c.penMin)} عن كل يوم.</li>
-    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم قبل فجر اليوم الذي بعد التالي.</li>
+    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم قبل نهاية اليوم الذي يليه.</li>
     <li>التعديل بعد المهلة لا يُحتسب، والمشرف يرى كل تعديل.</li>
     <li>النتائج يعلنها المشرف في نهاية الأسبوع.</li>
   </ul></section>`;
