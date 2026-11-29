@@ -37,6 +37,7 @@ test('النقاط والمستويات والمكافآت', () => {
   assert.equal(score(MID, C).total, 68);
   assert.equal(score(FULL, C).total, 136);
   assert.equal(score({ en: 30, dh: 40, qi: 8, rd: 3 }, C).l, 0);
+  assert.equal(score({ en: 90, dh: 400, qi: 20, rd: 99 }, C).total, 136); // لا يُحسب ما زاد على الكامل
 });
 
 test('30 دقيقة للتعديل الحر، وما بعدها لا يُحتسب', () => {
@@ -65,17 +66,26 @@ test('التسجيل المتأخر معلق، واعتماده يُسقط غر�
   const d = '2026-11-29', dl = dayDeadline(d, '2026-11-29'), now = dl + 5 * 3600e3;
   const late = dayInfo(d, [log(d, FULL, dl + MIN)], null, W, now);
   assert.equal(late.late, true); assert.equal(late.s.total, 0); assert.equal(late.latePending, 136);
-  assert.equal(late.fines, W.penLate + W.penMin);
+  assert.equal(late.fines, W.penLate); // أرقامه بلغت الأدنى فلا غرامة أدنى
+  const lateLow = dayInfo(d, [log(d, { en: 1 }, dl + MIN)], null, W, now);
+  assert.equal(lateLow.fines, W.penLate + W.penMin);
   const ok = dayInfo(d, [log(d, FULL, dl + MIN)], { action: 'approve' }, W, now);
   assert.equal(ok.s.total, 136); assert.equal(ok.latePending, 0); assert.equal(ok.fines, W.penLate);
   const no = dayInfo(d, [log(d, FULL, dl + MIN)], { action: 'reject' }, W, now);
   assert.equal(no.s.total, 0); assert.equal(no.fines, W.penLate + W.penMin);
 });
 
-test('يوم بلا تسجيل: غرامتان بعد المهلة، ولا شيء قبلها', () => {
+test('يوم بلا تسجيل: غرامة التأخر فقط بعد المهلة، ولا شيء قبلها', () => {
   const d = '2026-11-29';
   assert.equal(dayInfo(d, [], null, W, pst('2026-11-30', 9)).fines, 0);
-  assert.equal(dayInfo(d, [], null, W, dayDeadline(d, '2026-11-29') + MIN).fines, W.penLate + W.penMin);
+  assert.equal(dayInfo(d, [], null, W, dayDeadline(d, '2026-11-29') + MIN).fines, W.penLate);
+});
+
+test('الاعتماد النهائي يمنع ما يُسجَّل بعده', () => {
+  const d = '2026-11-29', dl = dayDeadline(d, '2026-11-29'), fin = dl + 3600e3;
+  const F = Object.assign({}, W, { finalAt: fin });
+  const x = dayInfo(d, [log(d, FULL, fin + MIN)], null, F, fin + 2 * 3600e3);
+  assert.equal(x.logged, false); assert.equal(x.fines, W.penLate);
 });
 
 test('تعديل المشرف يعتمد أرقامه، وتبقى غرامة التأخر', () => {

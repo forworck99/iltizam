@@ -29,7 +29,7 @@ export function withDefaults(cfg) {
 export function cfgForWeek(ws, template, weeks) {
   const t = withDefaults(template);
   const w = (weeks || {})[ws];
-  const c = Object.assign({}, t, w ? pick(w) : {}, { weekStart: ws, anchor: t.weekStart });
+  const c = Object.assign({}, t, w ? pick(w) : {}, { weekStart: ws, anchor: t.weekStart, finalAt: (w && w.finalAt) || null });
   if (!Array.isArray(c.tasks) || !c.tasks.length) c.tasks = t.tasks;
   return c;
 }
@@ -50,7 +50,8 @@ export function score(v, c) {
   let pts = 0, l = 3;
   for (const t of c.tasks) {
     const x = Math.max(0, +((v || {})[t.id]) || 0);
-    pts += Math.floor(x / (+t.per || 1)) * (+t.pts || 0);
+    // أقصى ما يُحسب لكل مهمة هو حدها الكامل
+    pts += Math.floor(Math.min(x, +t.full || x) / (+t.per || 1)) * (+t.pts || 0);
     l = Math.min(l, x >= +t.full ? 3 : x >= +t.mid ? 2 : x >= +t.min ? 1 : 0);
   }
   if (!c.tasks.length) l = 0;
@@ -72,7 +73,8 @@ export const anomalies = (v, c) => c.tasks.filter((t) => (+((v || {})[t.id]) || 
 */
 export function dayInfo(d, logs, decision, c, now = Date.now()) {
   const ws = c.weekStart, dl = dayDeadline(d, ws), today = ymdTZ(now);
-  const list = (logs || []).slice().sort((a, b) => a.ts - b.ts);
+  // بعد الاعتماد النهائي للأسبوع لا يُقبل أي تسجيل جديد
+  const list = (logs || []).filter((e) => !c.finalAt || e.ts <= c.finalAt).sort((a, b) => a.ts - b.ts);
   const saves = list.filter((e) => (e.kind || 'log') === 'log');
   const first = saves[0];
   const editUntil = first ? first.ts + EDIT_MIN * 60e3 : 0;
@@ -100,8 +102,11 @@ export function dayInfo(d, logs, decision, c, now = Date.now()) {
     if (dec.action === 'approve') { used = fix.v; counted = fixS; }
     fixPending = 0;
   }
+  // اليوم الذي لا يُسجَّل عليه غرامة التأخر فقط. والمتأخر يُحاسَب على الحد الأدنى بأرقامه
+  const rejected = !!(dec && dec.action === 'reject' && late && logged);
+  const lvl = ok ? counted.l : (late && logged && !dec ? s.l : 0);
   const has = logged || (dec && dec.action === 'set');
-  const below = d < today && (has ? !ok || counted.l === 0 : now >= dl);
+  const below = d < today && has && (rejected || lvl === 0);
   const fines = (below ? +c.penMin || 0 : 0) + (late ? +c.penLate || 0 : 0);
   return {
     d, logged, late, first, base, fix, used, s: counted, counted: ok, baseS, fixS, fixAuto, fixPending, latePending,

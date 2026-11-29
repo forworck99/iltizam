@@ -44,7 +44,7 @@ export function firebaseStore(config) {
     saveConfig: (c) => setDoc(doc(db, 'config', 'main'), c),
     watchResults: (cb, err) => onSnapshot(collection(db, 'results'), (s) => cb(s.docs.map((d) => d.data())), snapErr(err)),
     watchWeeks: (cb, err) => onSnapshot(collection(db, 'weeks'), (s) => { const o = {}; for (const d of s.docs) o[d.id] = d.data(); cb(o); }, snapErr(err)),
-    saveWeek: (id, data) => setDoc(doc(db, 'weeks', id), data),
+    saveWeek: (id, data) => setDoc(doc(db, 'weeks', id), data, { merge: true }),
     publishResult: (id, data) => setDoc(doc(db, 'results', id), data),
 
     watchMe: (uid, cb, err) => onSnapshot(doc(db, 'users', uid), (s) => cb(s.exists() ? s.data() : null), snapErr(err)),
@@ -97,7 +97,7 @@ export function mockStore(asAdmin) {
     watchResults: (cb) => sub(() => cb(Object.values(S.results))),
     publishResult: async (id, d) => { S.results[id] = d; fire(); },
     watchWeeks: (cb) => sub(() => cb(Object.assign({}, S.weeks))),
-    saveWeek: async (id, d) => { S.weeks[id] = JSON.parse(JSON.stringify(d)); fire(); },
+    saveWeek: async (id, d) => { S.weeks[id] = Object.assign({}, S.weeks[id], JSON.parse(JSON.stringify(d))); fire(); },
     watchMe: (uid, cb) => sub(() => cb(S.users[uid] || null)),
     createMe: async (uid, name, email) => { S.users[uid] = { name, email }; fire(); },
     renameMe: async (uid, name) => { S.users[uid].name = name; fire(); },

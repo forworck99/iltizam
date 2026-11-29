@@ -139,15 +139,19 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
         <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="hold">معلق</span><span class="miss">ناقص</span><span>+ تصحيح معلق</span><span>⚠️ قيم غريبة</span><span>✓ قرار المشرف</span></div>
         ${detail}` : '<p class="note">لم يسجّل أحد بعد. أرسل رابط التطبيق للمتسابقَين ليُنشئا حسابيهما.</p>'}
     </section>
-    <section class="card"><h2>النتائج ${ended ? '<span class="pill l2">ظاهرة للجميع</span>' : '<span class="pill">تظهر عند نهاية الأسبوع</span>'}</h2>
+    <section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : ended ? '<span class="pill l2">ظاهرة للجميع</span>' : '<span class="pill">تظهر عند نهاية الأسبوع</span>'}</h2>
       ${weekResults(ps, c)}
-      <div class="row mt"><button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
+      ${ended ? (c.finalAt ? '<p class="note">🔒 اعتمدت النتائج النهائية، فلا يُقبل أي تسجيل جديد لهذا الأسبوع.</p>' : `<p class="note">قبل الاعتماد النهائي يستطيع المتسابق تسجيل الأيام التي فاتته متأخرًا.${pendings().some((k) => k.ws === ws) ? ' ⚠ في هذا الأسبوع معلقات لم تقرّها بعد.' : ''}</p>`) : ''}
+      <div class="row mt">${ended ? `<button id="fin" class="${c.finalAt ? 'ghost' : ''}">${c.finalAt ? 'إلغاء الاعتماد النهائي' : 'اعتماد النتائج النهائية'}</button>` : ''}<button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
 
     $('#wp').onclick = () => { st.week = weeks[i - 1]; st.open = null; st.editing = null; renderPanel(); };
     $('#wn').onclick = () => { st.week = weeks[i + 1]; st.open = null; st.editing = null; renderPanel(); };
     for (const b of $$('[data-open]', main)) b.onclick = () => { const k = b.dataset.open + '|' + b.dataset.d; st.open = st.open === k ? null : k; st.editing = null; renderPanel(); };
     bindDecisions(renderPanel);
     $('#csv').onclick = () => exportCsv(ws, c, ps);
+    twoStep($('#fin'), 'اضغط مرة أخرى للتأكيد', async () => {
+      try { await store.saveWeek(ws, { finalAt: c.finalAt ? null : Date.now() }); toast(c.finalAt ? 'أُلغي الاعتماد النهائي' : '✅ اعتُمدت النتائج النهائية'); } catch (e) { toast(errMsg(e)); }
+    });
   }
 
   // ── المعلقات ──

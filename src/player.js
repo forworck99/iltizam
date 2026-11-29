@@ -96,8 +96,9 @@ export function startPlayer(store, user, main) {
   // ── لوحة اليوم المختار ──
   function dayPanel(x, c, now) {
     const head = `<div class="row between"><h2>${dayLabel(x.d)}</h2>${levelPill(x)}</div>${dayBadges(x) ? `<p>${dayBadges(x)}</p>` : ''}`;
+    const fin = !!c.finalAt;
     // لم يُسجَّل بعد، أو ما زال في ربع الساعة… نصف الساعة الحرة
-    if (!x.logged || x.editable) {
+    if (!fin && (!x.logged || x.editable)) {
       const lateNow = now > x.deadline;
       const left = x.editable ? x.editUntil - now : 0;
       return `<section class="card form">${head}
@@ -109,7 +110,7 @@ export function startPlayer(store, user, main) {
       </section>${st.saved && st.saved.d === x.d ? savedCard(c) : ''}`;
     }
     // نافذة التصحيح الوحيدة
-    if (st.mode === 'fix' && x.canFix) {
+    if (!fin && st.mode === 'fix' && x.canFix) {
       const s = score(st.draft, c), more = s.total > x.baseS.total;
       return `<section class="card form fixing">${head}
         <p class="warn">✍️ طلب تصحيح: هذه فرصتك الوحيدة لتعديل هذا اليوم.</p>
@@ -128,7 +129,7 @@ export function startPlayer(store, user, main) {
       <tr><td>المكافأة</td><td></td><td class="num">${N(score(v, c).bonus)} نقطة</td></tr>
       <tr class="sum"><td>المعتمد</td><td></td><td class="num">${N(x.s.total)} نقطة</td></tr></tbody></table>
       ${x.fix ? `<p class="note">طلبت تصحيحًا${x.fix.note ? `: «${esc(x.fix.note)}»` : ''}</p>` : ''}
-      ${x.canFix ? `<button class="ghost wide" id="fx">طلب تصحيح</button><p class="note center">يُسمح بتصحيح واحد فقط لكل يوم.</p>` : x.fix ? '<p class="lock">🔒 هذا اليوم مقفل نهائيًا.</p>' : ''}
+      ${fin ? '<p class="lock">🔒 اعتمد المشرف النتائج النهائية لهذا الأسبوع.</p>' : x.canFix ? `<button class="ghost wide" id="fx">طلب تصحيح</button><p class="note center">يُسمح بتصحيح واحد فقط لكل يوم.</p>` : x.fix ? '<p class="lock">🔒 هذا اليوم مقفل نهائيًا.</p>' : ''}
     </section>${st.saved && st.saved.d === x.d ? savedCard(c) : ''}`;
   }
 
@@ -228,7 +229,7 @@ export function startPlayer(store, user, main) {
       const ps = Object.entries(byUid).map(([uid, l]) => ({ name: l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق', r: weekSummary(l, (box.decs || {})[uid] || {}, c, now) }));
       body = weekResults(ps, c);
     }
-    return `<section class="card"><h2>النتائج</h2>
+    return `<section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : '<span class="pill">مؤقتة حتى اعتماد المشرف</span>'}</h2>
       ${ended.length > 1 ? `<div class="seg wrap">${ended.slice().reverse().slice(0, 6).map((w) => `<button class="${w === ws ? 'on' : ''}" data-rw="${w}">${N(dm(w))}</button>`).join('')}</div>` : ''}
       <p class="note">أسبوع ${weekLabel(ws)}</p>${body}
       <p class="note">النقاط المعلقة لا تدخل المجموع حتى يقرها المشرف، وتتحدّث النتائج مع كل قرار.</p></section>`;
