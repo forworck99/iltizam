@@ -5,7 +5,7 @@ export const LV = ['دون الأدنى', 'الأدنى', 'المتوسط', 'ا�
 
 export const DEFAULT_CONFIG = {
   title: 'تحدي الالتزام',
-  weekStart: '',
+  weekStart: '2026-11-29',
   bet: 30, penMin: 5, penLate: 5, bonusMid: 15, bonusFull: 30,
   tasks: [
     { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 6, mid: 15, full: 30, per: 1, pts: 1 },
