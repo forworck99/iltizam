@@ -1,0 +1,14 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: التأكد من أن app.js المرفوع مبني من الكود الحالي
+        run: git diff --exit-code -- app.js chunks sw.js index.html || (echo "شغّل npm run build ثم ارفع الملفات" && exit 1)

@@ -17,6 +17,9 @@ export const add = (s, n) => { const d = parse(s); d.setUTCDate(d.getUTCDate() +
 export const dm = (s) => { const d = parse(s); return d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };
 export const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 export const dn = (s) => DAYS[parse(s).getUTCDay()];
+export const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+// بداية الأسبوع الذي يقع فيه يوم معيّن، انطلاقًا من أول أسبوع في التحدي
+export const weekStartOf = (d, anchor) => (d < anchor ? anchor : add(anchor, Math.floor(daysBetween(anchor, d) / 7) * 7));
 
 const partsFmt = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function tzOffset(t) {
@@ -35,5 +38,6 @@ export function tzStart(s, hour = 0) {
 // مهلة تسجيل اليوم: نهاية اليوم الذي يليه (6 صباح اليوم الذي بعده)
 export const deadline = (s) => dayStart(add(s, 2));
 
+export const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} س ${m % 60} د` : `${m} د`; };
 export const fmtClock = (t) => new Intl.DateTimeFormat('ar', { timeZone: TZ, numberingSystem: 'latn', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
 export const fmtTime = (t) => new Intl.DateTimeFormat('ar', { timeZone: TZ, numberingSystem: 'latn', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(t));

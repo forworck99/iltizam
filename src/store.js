@@ -11,7 +11,7 @@ import {
 
 const evOf = (d) => {
   const x = d.data({ serverTimestamps: 'estimate' });
-  return { id: d.id, type: x.type, date: x.date, v: x.v || {}, ts: x.ts ? x.ts.toMillis() : Date.now() };
+  return { id: d.id, type: x.type, date: x.date, v: x.v || {}, ts: x.ts ? x.ts.toMillis() : Date.now(), pending: !!(d.metadata && d.metadata.hasPendingWrites) };
 };
 
 export function firebaseStore(config) {
@@ -36,12 +36,14 @@ export function firebaseStore(config) {
     watchConfig: (cb, err) => onSnapshot(doc(db, 'config', 'main'), (s) => cb(s.exists() ? s.data() : null), snapErr(err)),
     saveConfig: (c) => setDoc(doc(db, 'config', 'main'), c),
     watchResults: (cb, err) => onSnapshot(collection(db, 'results'), (s) => cb(s.docs.map((d) => d.data())), snapErr(err)),
+    watchWeeks: (cb, err) => onSnapshot(collection(db, 'weeks'), (s) => { const o = {}; for (const d of s.docs) o[d.id] = d.data(); cb(o); }, snapErr(err)),
+    saveWeek: (id, data) => setDoc(doc(db, 'weeks', id), data),
     publishResult: (id, data) => setDoc(doc(db, 'results', id), data),
 
     watchMe: (uid, cb, err) => onSnapshot(doc(db, 'users', uid), (s) => cb(s.exists() ? s.data() : null), snapErr(err)),
     createMe: (uid, name, email) => setDoc(doc(db, 'users', uid), { name, email, createdAt: serverTimestamp() }),
     renameMe: (uid, name) => updateDoc(doc(db, 'users', uid), { name }),
-    watchMyEvents: (uid, cb, err) => onSnapshot(collection(db, 'users', uid, 'events'), (s) => cb(s.docs.map(evOf)), snapErr(err)),
+    watchMyEvents: (uid, cb, err) => onSnapshot(collection(db, 'users', uid, 'events'), { includeMetadataChanges: true }, (s) => cb(s.docs.map(evOf)), snapErr(err)),
     addLog: (uid, date, v) => addDoc(collection(db, 'users', uid, 'events'), { type: 'log', date, v, ts: serverTimestamp() }),
     watchMyExcuses: (uid, cb, err) => onSnapshot(doc(db, 'excuses', uid), (s) => cb(s.exists() ? (s.data().d || {}) : {}), snapErr(err)),
 
@@ -56,7 +58,7 @@ export function firebaseStore(config) {
 
 // نسخة تجريبية في الذاكرة، لاختبار الواجهة دون Firebase
 export function mockStore(asAdmin) {
-  const S = { config: null, results: {}, users: { p1: { name: 'متسابق تجريبي', email: 'p@x.com' } }, events: [], excuses: {} };
+  const S = { config: null, results: {}, weeks: {}, users: { p1: { name: 'متسابق تجريبي', email: 'p@x.com' }, p2: { name: 'متسابق ثانٍ', email: 'q@x.com' } }, events: [], excuses: {} };
   const subs = new Set();
   const fire = () => setTimeout(() => subs.forEach((f) => f()), 0);
   const sub = (f) => { subs.add(f); setTimeout(f, 0); return () => subs.delete(f); };
@@ -69,6 +71,8 @@ export function mockStore(asAdmin) {
     saveConfig: async (c) => { S.config = JSON.parse(JSON.stringify(c)); fire(); },
     watchResults: (cb) => sub(() => cb(Object.values(S.results))),
     publishResult: async (id, d) => { S.results[id] = d; fire(); },
+    watchWeeks: (cb) => sub(() => cb(Object.assign({}, S.weeks))),
+    saveWeek: async (id, d) => { S.weeks[id] = JSON.parse(JSON.stringify(d)); fire(); },
     watchMe: (uid, cb) => sub(() => cb(S.users[uid] || null)),
     createMe: async (uid, name, email) => { S.users[uid] = { name, email }; fire(); },
     renameMe: async (uid, name) => { S.users[uid].name = name; fire(); },
