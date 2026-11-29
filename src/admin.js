@@ -1,25 +1,28 @@
-// لوحة تحكم المشرف: ترى كل شيء، وتعلن النتائج، وتعدّل التحدي كل أسبوع
-import { esc, N, add, dm, dn, ymdTZ } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekSummary, pick, LV } from './stats.js';
-import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayLog, rulesCard, resultsList, weekLabel, dayLabel } from './ui.js';
+// لوحة تحكم المشرف: ترى كل شيء، وتقرّ المعلقات، وتعدّل أي يوم، وتضبط التحدي كل أسبوع
+import { esc, N, add, dm, dn, weekStartOf } from './util.js';
+import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV } from './stats.js';
+import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, weekLabel, dayLabel } from './ui.js';
 import RULES from '../firestore.rules';
 
 export function startAdmin(store, user, main, tabsEl, projectId) {
-  const st = { cfg: null, cfgExists: false, users: [], events: [], excs: {}, results: [], weeks: {}, tab: 'panel', week: null, open: null, edit: null, editWeek: null, loaded: 0, ensured: false };
+  const st = { cfg: null, cfgExists: false, users: [], logs: [], decs: {}, weeks: {}, oldEvents: [], tab: 'panel', week: null, open: null, editing: null, edit: null, editWeek: null, loaded: 0, ensured: false };
   const unsub = [];
-  const ready = () => { if (st.loaded >= 5) { ensure(); render(); } };
+  const NEED = 5;
+  const ready = () => { if (st.loaded >= NEED) { ensure(); render(); } };
   const once = (f) => { let d = false; return (x) => { f(x); if (!d) { d = true; st.loaded++; } ready(); }; };
-  const fail = (e) => { st.tab = 'setup'; renderTabs(); main.innerHTML = `<section class="card"><p>${esc(errMsg(e))}</p><p class="note">إذا ظهر هذا بعد تحديث، فانشر قواعد الأمان الجديدة من تبويب «الإعداد».</p></section>` + setupHtml(); bindSetup(); };
+  const fail = (e) => { st.tab = 'setup'; renderTabs(); main.innerHTML = `<section class="card"><p>${esc(errMsg(e))}</p><p class="note">انشر قواعد الأمان الجديدة من الأسفل، ثم أعد فتح التطبيق.</p></section>` + setupHtml(); bindSetup(); };
 
   unsub.push(store.watchConfig(once((c) => { st.cfg = c; st.cfgExists = !!c; }), fail));
   unsub.push(store.watchUsers(once((u) => (st.users = u)), fail));
-  unsub.push(store.watchAllEvents(once((e) => (st.events = e)), fail));
-  unsub.push(store.watchResults(once((r) => (st.results = r)), fail));
+  unsub.push(store.watchAllLogs(once((l) => (st.logs = l)), fail));
+  unsub.push(store.watchAllDecisions(once((d) => (st.decs = d)), fail));
   unsub.push(store.watchWeeks(once((w) => (st.weeks = w)), fail));
-  unsub.push(store.watchExcuses((x) => { st.excs = x; if (st.loaded >= 5) render(); }, () => {}));
+  unsub.push(store.watchAllEvents((e) => { st.oldEvents = e; if (st.loaded >= NEED) migrate(); }, () => {}));
 
   const T = () => withDefaults(st.cfg);
   const cfgOf = (ws) => cfgForWeek(ws, st.cfg, st.weeks);
+  const nameOf = (uid) => { const u = st.users.find((k) => k.id === uid); return (u && (u.name || u.email)) || 'متسابق'; };
+  const isPlayer = (u) => (u.email || '').toLowerCase() !== (user.email || '').toLowerCase();
 
   // يحفظ إعدادات كل أسبوع مضى أو جارٍ، حتى لا يغيّر تعديلٌ لاحق نتائجه
   async function ensure() {
@@ -28,95 +31,142 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       const t = T();
       if (!st.cfgExists) await store.saveConfig(JSON.parse(JSON.stringify(t)));
       for (const w of allWeeks(t, st.weeks)) if (!st.weeks[w.weekStart]) await store.saveWeek(w.weekStart, pick(t));
-      // الإعلان التلقائي للأسابيع المنتهية
-      if (t.autoPublish) for (const w of allWeeks(t, st.weeks)) {
-        if (add(w.weekStart, 6) < ymdTZ() && !st.results.some((r) => r.week === w.weekStart)) await publish(w.weekStart, true);
-      }
+      await migrate();
     } catch (e) { console.warn(e); }
+  }
+  // ينقل تسجيلات الإصدارات السابقة إلى مجلدات الأسابيع، مرة واحدة
+  let migrating = false;
+  async function migrate() {
+    if (migrating || st.loaded < NEED) return; migrating = true;
+    try {
+      const have = new Set(st.logs.map((l) => l.id)), a = T().weekStart;
+      let n = 0;
+      for (const e of st.oldEvents) if (!have.has(e.id) && e.date >= a) { await store.migrateLog(weekStartOf(e.date, a), e, nameOf(e.uid)); n++; }
+      if (n) toast(`نُقل ${n} تسجيل قديم إلى النظام الجديد`);
+    } catch (e) { console.warn(e); } finally { migrating = false; }
   }
 
   function players(ws) {
-    const c = cfgOf(ws);
-    return st.users.filter((u) => (u.email || '').toLowerCase() !== (user.email || '').toLowerCase()).map((u) => ({
-      id: u.id, name: u.name || u.email || 'بلا اسم', email: u.email || '', out: !!u.out,
-      r: weekSummary(st.events.filter((e) => e.uid === u.id), st.excs[u.id], c),
-    }));
+    const c = cfgOf(ws), logs = st.logs.filter((l) => l.ws === ws), by = groupBy(logs, 'uid');
+    const ids = new Set([...st.users.filter(isPlayer).map((u) => u.id), ...Object.keys(by)]);
+    return [...ids].map((id) => ({ id, name: nameOf(id), r: weekSummary(by[id] || [], ((st.decs[ws] || {})[id]) || {}, c) }));
   }
 
-  async function publish(ws, auto) {
-    const c = cfgOf(ws);
-    const rows = players(ws).filter((p) => !p.out).map((p) => ({ name: p.name, total: p.r.total, full: p.r.lv[3], mid: p.r.lv[2], min: p.r.lv[1], fines: p.r.fines, late: p.r.lateN, below: p.r.belowN })).sort((a, b) => b.total - a.total);
-    if (!rows.length) return;
-    const winner = rows.length > 1 && rows[0].total === rows[1].total ? 'تعادل' : rows[0].name;
-    const pot = rows.reduce((a, x) => a + (+c.bet || 0) + x.fines, 0);
-    await store.publishResult(ws, { week: ws, rows, winner, pot, at: Date.now(), auto: !!auto, cfg: pick(c) });
-    if (auto) toast('أُعلنت نتائج أسبوع ' + dm(ws) + ' تلقائيًا');
+  // كل المعلقات في كل الأسابيع
+  function pendings() {
+    const out = [];
+    for (const w of allWeeks(T(), st.weeks)) for (const p of players(w.weekStart)) for (const x of p.r.rows) if (x.latePending || x.fixPending) out.push({ ws: w.weekStart, p, x });
+    return out;
   }
 
   function renderTabs() {
-    const TABS = [['panel', 'لوحة التحكم'], ['set', 'الإعدادات'], ['people', 'المتسابقون'], ['archive', 'الأرشيف'], ['setup', 'الإعداد']];
+    const n = st.loaded >= NEED ? pendings().length : 0;
+    const TABS = [['panel', 'لوحة التحكم'], ['queue', `المعلقات${n ? ` (${n})` : ''}`], ['set', 'الإعدادات'], ['people', 'المتسابقون'], ['setup', 'الإعداد']];
     tabsEl.hidden = false;
     tabsEl.innerHTML = TABS.map(([k, l]) => `<button class="${st.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
-    for (const b of $$('[data-tab]', tabsEl)) b.onclick = () => { st.tab = b.dataset.tab; st.edit = null; renderTabs(); render(true); };
+    for (const b of $$('[data-tab]', tabsEl)) b.onclick = () => { st.tab = b.dataset.tab; st.edit = null; st.editing = null; render(true); };
   }
   renderTabs();
 
   function render(force) {
-    if (st.loaded < 5) return;
+    if (st.loaded < NEED) return;
+    renderTabs();
     if (st.tab === 'set') { if (force || !$('#ss')) renderSettings(); return; }
     if (st.tab === 'people') { if (force || !$('.ppl')) renderPeople(); return; }
-    if (st.tab === 'archive') return renderArchive();
     if (st.tab === 'setup') { main.innerHTML = setupHtml(); return bindSetup(); }
+    if (!force && st.editing) return; // لا تمسح ما يكتبه المشرف
+    if (st.tab === 'queue') return renderQueue();
     renderPanel();
+  }
+
+  // ── قرار المشرف لليوم: اعتماد، رفض، تعديل ──
+  function decisionHtml(ws, p, x) {
+    const c = cfgOf(ws), key = `${p.id}|${x.d}`, pend = x.latePending || x.fixPending;
+    if (st.editing === key) {
+      const v = Object.assign({}, x.used || (x.fix && x.fix.v) || (x.base && x.base.v) || {});
+      return `<div class="edit-dec" data-key="${esc(key)}"><p><b>تعديل أرقام ${esc(p.name)} يوم ${dayLabel(x.d)}</b></p>
+        <div class="grid3">${c.tasks.map((t) => `<div><label>${esc(t.name)} <span class="note">بال${esc(t.unit)}</span></label><input type="number" min="0" inputmode="numeric" data-ev="${esc(t.id)}" value="${esc(v[t.id] ?? 0)}"></div>`).join('')}</div>
+        <p class="note" id="evs"></p>
+        <div class="row"><button id="evsave">حفظ التعديل</button><button class="ghost" id="evc">إلغاء</button></div></div>`;
+    }
+    return `<div class="row decide">
+      ${pend ? `<button data-act="approve" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="${x.d}">اعتماد</button><button class="ghost" data-act="reject" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="${x.d}">رفض</button>` : ''}
+      <button class="ghost" data-act="edit" data-key="${esc(key)}">تعديل</button>
+      ${x.dec ? `<button class="ghost" data-act="clear" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="${x.d}">إلغاء قرار المشرف</button>` : ''}</div>`;
+  }
+  function bindDecisions(rerender) {
+    for (const b of $$('[data-act]', main)) {
+      const a = b.dataset.act;
+      if (a === 'edit') { b.onclick = () => { st.editing = b.dataset.key; rerender(); }; continue; }
+      const run = async () => {
+        try { await store.setDecision(b.dataset.ws, b.dataset.uid, b.dataset.d, a === 'clear' ? null : { action: a }); toast(a === 'approve' ? '✅ اعتُمد' : a === 'reject' ? 'رُفض' : 'أُلغي القرار'); }
+        catch (e) { toast(errMsg(e)); }
+      };
+      if (a === 'reject' || a === 'clear') twoStep(b, 'اضغط مرة أخرى للتأكيد', run); else b.onclick = run;
+    }
+    const box = $('.edit-dec');
+    if (box) {
+      const [uid, d] = box.dataset.key.split('|'), ws = weekStartOf(d, T().weekStart), c = cfgOf(ws);
+      const vals = () => Object.fromEntries($$('[data-ev]', box).map((i) => [i.dataset.ev, Math.max(0, Math.floor(+i.value || 0))]));
+      const upd = () => { const s = score(vals(), c); $('#evs').innerHTML = `${LV[s.l]} · ${N(s.total)} نقطة`; };
+      for (const i of $$('[data-ev]', box)) i.oninput = upd; upd();
+      $('#evc').onclick = () => { st.editing = null; rerender(); };
+      $('#evsave').onclick = async () => {
+        try { await store.setDecision(ws, uid, d, { action: 'set', v: vals() }); st.editing = null; toast('✅ حُفظ التعديل'); rerender(); } catch (e) { toast(errMsg(e)); }
+      };
+    }
   }
 
   // ── لوحة التحكم ──
   function renderPanel() {
     const t = T(), cur = currentWeek(t), weeks = allWeeks(t, st.weeks).map((w) => w.weekStart);
     if (!st.week || !weeks.includes(st.week)) st.week = cur;
-    const ws = st.week, c = cfgOf(ws), ps = players(ws), act = ps.filter((p) => !p.out), today = ymdTZ();
-    const res = st.results.find((r) => r.week === ws), ended = add(ws, 6) < today, i = weeks.indexOf(ws);
-    const cells = (p) => weekDays(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<td><button class="cell ${lvClass(x)} ${st.open === p.id + '|' + d ? 'sel' : ''}" ${x ? `data-open="${esc(p.id)}" data-d="${d}"` : 'disabled'}>${x && x.logged ? N(x.s.total) : x && x.ex ? 'عذر' : '–'}${x && x.flags.length ? '<i>⚠️</i>' : ''}${x && x.late ? '<i>⏰</i>' : ''}</button></td>`; }).join('');
+    const ws = st.week, c = cfgOf(ws), ps = players(ws), i = weeks.indexOf(ws), ended = Date.now() >= weekEnd(ws);
+    const cells = (p) => weekDays(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<td><button class="cell ${lvClass(x)} ${st.open === p.id + '|' + d ? 'sel' : ''}" ${x ? `data-open="${esc(p.id)}" data-d="${d}"` : 'disabled'}>${x && (x.logged || x.dec) ? N(x.counted ? x.s.total : x.latePending) : '–'}${x && x.fixPending ? `<i>+${x.fixPending}</i>` : ''}${x && x.flags.length ? '<i>⚠️</i>' : ''}${x && x.dec ? '<i>✓</i>' : ''}</button></td>`; }).join('');
     let detail = '';
     if (st.open) {
       const [pid, d] = st.open.split('|'), p = ps.find((k) => k.id === pid), x = p && p.r.rows.find((k) => k.d === d);
       if (p && x) detail = `<div class="detail"><div class="row between"><b>${esc(p.name)} · ${dayLabel(d)}</b>${levelPill(x)}</div>
-        <p class="note">النقاط ${N(x.s.total)} · المكافأة ${N(x.s.bonus)}${x.fines ? ` · <span class="fine">غرامة ${N(x.fines)}</span>` : ''}${x.late ? ' · سُجِّل متأخرًا' : ''}${x.ignored ? ' · تعديل بعد المهلة لم يُحتسب' : ''}</p>
+        <p>${dayBadges(x) || '<span class="note">لا ملاحظات</span>'}</p>
+        <p class="note">المعتمد ${N(x.s.total)} نقطة${x.ignored ? ` · ${N(x.ignored)} حفظ بعد المدة لم يُحتسب` : ''}</p>
         ${x.flags.length ? `<p class="warn">⚠️ قيم غير معتادة في: ${esc(x.flags.join('، '))}</p>` : ''}
-        ${dayLog(x, c)}
-        <button class="ghost sm" data-exc="${esc(p.id)}" data-d="${d}">${x.ex ? 'إلغاء العذر' : 'جعله يوم عذر'}</button></div>`;
+        ${dayLog(x, c)}${decisionHtml(ws, p, x)}</div>`;
     }
     main.innerHTML = `<section class="card hero">
       <div class="wnav"><button class="ghost sm" id="wp" ${i > 0 ? '' : 'disabled'} aria-label="الأسبوع السابق">›</button><h2>أسبوع ${weekLabel(ws)}${ws === cur ? ' <span class="pill l2">الحالي</span>' : ''}</h2><button class="ghost sm" id="wn" ${i < weeks.length - 1 ? '' : 'disabled'} aria-label="الأسبوع التالي">‹</button></div>
       ${ps.length ? `<div class="scroll"><table class="matrix"><thead><tr><th>المتسابق</th>${weekDays(c).map((d) => `<th class="num">${esc(dn(d).replace(/^ال/, '').slice(0, 3))}<br>${N(dm(d))}</th>`).join('')}<th class="num">المجموع</th></tr></thead><tbody>
-        ${ps.map((p) => `<tr class="${p.out ? 'out' : ''}"><td>${esc(p.name)}</td>${cells(p)}<td class="num"><b>${N(p.r.total)}</b>${p.r.fines ? `<br><span class="fine">${N(p.r.fines)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
-        <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="miss">ناقص</span><span>⏰ متأخر</span><span>⚠️ قيم غريبة</span></div>
+        ${ps.map((p) => `<tr><td>${esc(p.name)}</td>${cells(p)}<td class="num"><b>${N(p.r.total)}</b>${p.r.fines ? `<br><span class="fine">${N(p.r.fines)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+        <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="hold">معلق</span><span class="miss">ناقص</span><span>+ تصحيح معلق</span><span>⚠️ قيم غريبة</span><span>✓ قرار المشرف</span></div>
         ${detail}` : '<p class="note">لم يسجّل أحد بعد. أرسل رابط التطبيق للمتسابقَين ليُنشئا حسابيهما.</p>'}
     </section>
-    <section class="card"><h2>النتائج</h2>
-      ${res ? `<p>✅ أُعلنت${res.auto ? ' تلقائيًا' : ''}. الفائز: <b>${esc(res.winner)}</b></p>` : `<p class="note">${ended ? 'انتهى الأسبوع ولم تُعلن نتائجه بعد.' : 'الأسبوع لم ينتهِ بعد. يمكنك الإعلان الآن أو انتظار نهايته.'}</p>`}
-      ${act.length ? `<table><thead><tr><th>معاينة</th><th class="num">النقاط</th><th class="num">كامل</th><th class="num">غرامات</th></tr></thead><tbody>${act.slice().sort((a, b) => b.r.total - a.r.total).map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${N(p.r.total)}</td><td class="num">${N(p.r.lv[3])}</td><td class="num">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>` : ''}
-      <div class="row mt"><button id="pub" ${act.length ? '' : 'disabled'}>${res ? 'إعادة إعلان النتائج' : 'إعلان النتائج'}</button><button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div>
-      <p class="note">${t.autoPublish ? '🔁 الإعلان التلقائي مفعّل: تُعلن النتائج عند أول فتح للوحة بعد نهاية الأسبوع.' : 'الإعلان يُظهر النتائج للمتسابقَين معًا.'}</p>
-    </section>`;
+    <section class="card"><h2>النتائج ${ended ? '<span class="pill l2">ظاهرة للجميع</span>' : '<span class="pill">تظهر عند نهاية الأسبوع</span>'}</h2>
+      ${weekResults(ps, c)}
+      <div class="row mt"><button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
 
-    $('#wp').onclick = () => { st.week = weeks[i - 1]; st.open = null; renderPanel(); };
-    $('#wn').onclick = () => { st.week = weeks[i + 1]; st.open = null; renderPanel(); };
-    for (const b of $$('[data-open]', main)) b.onclick = () => { const k = b.dataset.open + '|' + b.dataset.d; st.open = st.open === k ? null : k; renderPanel(); };
-    for (const b of $$('[data-exc]', main)) b.onclick = async () => {
-      const uid = b.dataset.exc, d = b.dataset.d, cur2 = Object.assign({}, st.excs[uid] || {});
-      if (cur2[d]) delete cur2[d]; else cur2[d] = true;
-      b.disabled = true; try { await store.setExcuses(uid, cur2); toast('✅ حُفظ'); } catch (e) { toast(errMsg(e)); b.disabled = false; }
-    };
-    twoStep($('#pub'), 'اضغط مرة أخرى للإعلان', async () => { try { await publish(ws); toast('✅ أُعلنت النتائج'); } catch (e) { toast(errMsg(e)); } });
+    $('#wp').onclick = () => { st.week = weeks[i - 1]; st.open = null; st.editing = null; renderPanel(); };
+    $('#wn').onclick = () => { st.week = weeks[i + 1]; st.open = null; st.editing = null; renderPanel(); };
+    for (const b of $$('[data-open]', main)) b.onclick = () => { const k = b.dataset.open + '|' + b.dataset.d; st.open = st.open === k ? null : k; st.editing = null; renderPanel(); };
+    bindDecisions(renderPanel);
     $('#csv').onclick = () => exportCsv(ws, c, ps);
+  }
+
+  // ── المعلقات ──
+  function renderQueue() {
+    const list = pendings();
+    main.innerHTML = `<section class="card hero"><h2>بانتظار قرارك</h2>${list.length ? list.map(({ ws, p, x }) => `<div class="qitem">
+      <div class="row between"><b>${esc(p.name)} · ${dayLabel(x.d)}</b>${levelPill(x)}</div>
+      <p>${dayBadges(x)}</p>
+      ${x.fix && x.fix.note ? `<p class="quote">«${esc(x.fix.note)}»</p>` : ''}
+      <details><summary>كل الحفظ ووقته</summary>${dayLog(x, cfgOf(ws))}</details>
+      ${decisionHtml(ws, p, x)}</div>`).join('') : '<p class="note">✅ لا شيء معلق.</p>'}</section>`;
+    bindDecisions(renderQueue);
   }
 
   function exportCsv(ws, c, ps) {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['الأسبوع', 'المتسابق', 'اليوم', ...c.tasks.map((t) => `${t.name} (${t.unit})`), 'المستوى', 'النقاط', 'المكافأة', 'متأخر', 'الغرامة', 'عذر', 'التعديلات'];
+    const head = ['الأسبوع', 'المتسابق', 'اليوم', ...c.tasks.map((t) => `${t.name} (${t.unit})`), 'المستوى', 'النقاط المعتمدة', 'معلق تأخير', 'معلق تصحيح', 'متأخر', 'الغرامة', 'قرار المشرف', 'سبب التصحيح'];
     const lines = [head.map(q).join(',')];
-    for (const p of ps) for (const x of p.r.rows) lines.push([ws, p.name, x.d, ...c.tasks.map((t) => (x.used ? x.used.v[t.id] ?? 0 : '')), x.logged ? LV[x.s.l] : 'لم يُسجَّل', x.s.total, x.s.bonus, x.late ? 'نعم' : '', x.fines, x.ex ? 'نعم' : '', x.edits].map(q).join(','));
+    for (const p of ps) for (const x of p.r.rows) lines.push([ws, p.name, x.d, ...c.tasks.map((t) => (x.used ? x.used[t.id] ?? 0 : '')), x.logged ? LV[x.s.l] : 'لم يُسجَّل', x.s.total, x.latePending, x.fixPending, x.late ? 'نعم' : '', x.fines, x.dec ? x.dec.action : '', x.fix ? x.fix.note : ''].map(q).join(','));
     const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `iltizam-${ws}.csv`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -146,8 +196,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       <section class="card"><h2>إعدادات عامة</h2>
         <label for="g_anchor">بداية أول أسبوع في التحدي</label><input id="g_anchor" type="date" value="${esc(t.weekStart)}">
         <p class="note">منه تُحسب الأسابيع تلقائيًا كل 7 أيام. لا تغيّره بعد بدء التحدي.</p>
-        <label class="check"><input type="checkbox" id="g_auto" ${t.autoPublish ? 'checked' : ''}> إعلان النتائج تلقائيًا عند نهاية كل أسبوع</label>
-        <div class="row mt"><button class="ghost" id="gs">حفظ الإعدادات العامة</button></div></section>`;
+        <div class="row mt"><button class="ghost" id="gs">حفظ</button></div></section>`;
 
     for (const b of $$('[data-ew]', main)) b.onclick = () => { st.editWeek = b.dataset.ew; st.edit = null; renderSettings(); };
     for (const i of $$('[data-k]', main)) i.oninput = () => { c[i.dataset.k] = i.dataset.t === 'text' ? i.value : +i.value; };
@@ -163,35 +212,26 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       const data = JSON.parse(JSON.stringify(pick(c)));
       try {
         await store.saveWeek(st.editWeek, data);
-        // القالب يتبع أحدث أسبوع، فتأخذ الأسابيع التالية الإعدادات نفسها
         if (st.editWeek === next || !st.weeks[next]) await store.saveConfig(Object.assign({}, JSON.parse(JSON.stringify(T())), data));
         toast('✅ حُفظت إعدادات أسبوع ' + dm(st.editWeek));
       } catch (e) { toast(errMsg(e)); }
     });
     twoStep($('#gs'), 'اضغط مرة أخرى للحفظ', async () => {
       const a = $('#g_anchor').value; if (!a) return toast('اختر التاريخ');
-      try { await store.saveConfig(Object.assign({}, JSON.parse(JSON.stringify(T())), { weekStart: a, autoPublish: $('#g_auto').checked })); st.ensured = false; toast('✅ حُفظت الإعدادات العامة'); } catch (e) { toast(errMsg(e)); }
+      try { await store.saveConfig(Object.assign({}, JSON.parse(JSON.stringify(T())), { weekStart: a })); st.ensured = false; toast('✅ حُفظ'); } catch (e) { toast(errMsg(e)); }
     });
   }
 
   // ── المتسابقون ──
   function renderPeople() {
-    const ps = players(currentWeek(T()));
-    main.innerHTML = `<section class="card ppl"><h2>المتسابقون</h2>${ps.length ? ps.map((p) => `<div class="person ${p.out ? 'out' : ''}">
-      <div class="row"><input class="grow" data-name="${esc(p.id)}" value="${esc(p.name)}" maxlength="40" aria-label="الاسم"><button class="ghost sm" data-ren="${esc(p.id)}">حفظ الاسم</button></div>
-      <p class="note" dir="ltr">${esc(p.email)}</p>
-      <button class="ghost sm" data-out="${esc(p.id)}" data-v="${p.out ? '0' : '1'}">${p.out ? 'إعادته إلى التحدي' : 'استبعاده من النتائج'}</button></div>`).join('') : '<p class="note">لا أحد بعد.</p>'}</section>`;
+    const ps = st.users.filter(isPlayer);
+    main.innerHTML = `<section class="card ppl"><h2>المتسابقون</h2>${ps.length ? ps.map((p) => `<div class="person">
+      <div class="row"><input class="grow" data-name="${esc(p.id)}" value="${esc(p.name || '')}" maxlength="40" aria-label="الاسم"><button class="ghost sm" data-ren="${esc(p.id)}">حفظ الاسم</button></div>
+      <p class="note" dir="ltr">${esc(p.email || '')}</p></div>`).join('') : '<p class="note">لا أحد بعد.</p>'}</section>`;
     for (const b of $$('[data-ren]', main)) b.onclick = async () => {
       const n = main.querySelector(`[data-name="${b.dataset.ren}"]`).value.trim(); if (!n) return toast('اكتب الاسم');
       try { await store.setUserFlag(b.dataset.ren, { name: n }); toast('✅ حُفظ'); } catch (e) { toast(errMsg(e)); }
     };
-    for (const b of $$('[data-out]', main)) twoStep(b, 'اضغط مرة أخرى للتأكيد', async () => {
-      try { await store.setUserFlag(b.dataset.out, { out: b.dataset.v === '1' }); renderPeople(); } catch (e) { toast(errMsg(e)); }
-    });
-  }
-
-  function renderArchive() {
-    main.innerHTML = `<section class="card"><h2>أرشيف النتائج</h2>${resultsList(st.results)}</section><section class="card"><h2>القواعد الحالية</h2>${rulesCard(cfgOf(currentWeek(T())))}</section>`;
   }
 
   function setupHtml() {
@@ -202,7 +242,8 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       <div class="row"><button id="cpr">نسخ القواعد</button><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">فتح صفحة القواعد</a></div>
       <details><summary>عرض القواعد</summary><pre class="code">${esc(RULES)}</pre></details></section>
       <section class="card"><h2>رابط المتسابقين</h2><p><a href="${esc(link)}">${esc(link)}</a></p><button class="ghost sm" id="cpl">نسخ الرابط</button>
-      <p class="note">على الآيفون: يفتحانه في Safari، ثم «مشاركة»، ثم «إضافة إلى الشاشة الرئيسية».</p></section>`;
+      <p class="note">على الآيفون: يفتحانه في Safari، ثم «مشاركة»، ثم «إضافة إلى الشاشة الرئيسية».</p></section>
+      <section class="card"><h2>القواعد الحالية للتحدي</h2>${rulesCard(cfgOf(currentWeek(T())))}</section>`;
   }
   function bindSetup() {
     const cp = async (txt, ok) => { try { await navigator.clipboard.writeText(txt); toast(ok); } catch { toast('انسخه يدويًا'); } };

@@ -63,19 +63,59 @@ export function twoStep(btn, label, run) {
   };
 }
 
-export const lvClass = (x) => (!x ? 'fut' : x.ex ? 'ex' : x.logged ? 'l' + x.s.l : x.pending ? 'pend' : 'miss');
+export const lvClass = (x) => (!x ? 'fut' : x.latePending ? 'hold' : x.logged || (x.dec && x.dec.action === 'set') ? (x.counted ? 'l' + x.s.l : 'miss') : x.pending ? 'pend' : 'miss');
 
 export function levelPill(x) {
-  if (x.ex) return '<span class="pill">عذر</span>';
-  if (x.logged) return `<span class="pill l${x.s.l}">${LV[x.s.l]}</span>`;
+  if (x.latePending) return '<span class="pill hold">معلق</span>';
+  if (x.logged || (x.dec && x.dec.action === 'set')) return x.counted ? `<span class="pill l${x.s.l}">${LV[x.s.l]}</span>` : '<span class="pill l0">مرفوض</span>';
   return x.pending ? '<span class="pill">لم يُسجَّل</span>' : '<span class="pill l0">لم يُسجَّل</span>';
 }
 
-// تفاصيل يوم للمشرف: كل حفظ ووقته وقيمه
+// حالة اليوم بكلمات قصيرة
+export function dayBadges(x) {
+  const b = [];
+  if (x.late) b.push('<span class="tag red">متأخر</span>');
+  if (x.latePending) b.push(`<span class="tag hold">${N(x.latePending)} نقطة معلقة (تأخير)</span>`);
+  if (x.fixPending) b.push(`<span class="tag hold">${N(x.fixPending)} نقطة معلقة (تصحيح)</span>`);
+  if (x.fixAuto) b.push('<span class="tag">صُحّح بالنقص</span>');
+  if (x.dec) b.push(`<span class="tag ok">${x.dec.action === 'approve' ? 'اعتمده المشرف' : x.dec.action === 'reject' ? 'رفضه المشرف' : 'عدّله المشرف'}</span>`);
+  if (x.fines) b.push(`<span class="tag red">غرامة ${N(x.fines)}</span>`);
+  return b.join(' ');
+}
+
+// تفاصيل يوم للمشرف: كل حفظ ووقته وقيمه وسببه
 export function dayLog(x, c) {
   if (!x.list || !x.list.length) return '<p class="note">لا تسجيل.</p>';
-  return `<ol class="log">${x.list.map((e) => `<li class="${e === x.used ? 'used' : ''}"><b>${esc(fmtTime(e.ts))}</b>${e === x.used ? ' <span class="pill l2">المحتسب</span>' : ''}<br><span class="note">${c.tasks.map((t) => `${esc(t.name)} ${N(e.v[t.id] ?? 0)}`).join(' · ')}</span></li>`).join('')}</ol>`;
+  const tag = (e) => e === x.base ? '<span class="pill l2">الحفظ المعتمد</span>' : e === x.fix ? '<span class="pill hold">طلب تصحيح</span>' : (e.kind === 'log' && e.ts <= x.editUntil) ? '<span class="pill">تعديل حر</span>' : '<span class="pill l0">لا يُحتسب</span>';
+  return `<ol class="log">${x.list.map((e) => `<li><b>${esc(fmtTime(e.ts))}</b> ${tag(e)}<br><span class="note">${c.tasks.map((t) => `${esc(t.name)} ${N(e.v[t.id] ?? 0)}`).join(' · ')}</span>${e.note ? `<br><span class="quote">«${esc(e.note)}»</span>` : ''}</li>`).join('')}</ol>`;
 }
+
+// نافذة تأكيد داخل الصفحة
+export function confirmDialog(title, text, ok = 'موافق', cancel = 'إلغاء') {
+  return new Promise((res) => {
+    const w = document.createElement('div');
+    w.className = 'modal'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true');
+    w.innerHTML = `<div class="box"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row"><button class="ok">${esc(ok)}</button><button class="ghost no">${esc(cancel)}</button></div></div>`;
+    document.body.appendChild(w);
+    const done = (v) => { w.remove(); res(v); };
+    w.querySelector('.ok').onclick = () => done(true);
+    w.querySelector('.no').onclick = () => done(false);
+    w.onclick = (e) => { if (e.target === w) done(false); };
+    w.querySelector('.no').focus();
+  });
+}
+
+// نتائج أسبوع لكل المتسابقين
+export function weekResults(ps, c) {
+  if (!ps.length) return '<p class="note">لا تسجيلات في هذا الأسبوع.</p>';
+  const sorted = ps.slice().sort((a, b) => b.r.total - a.r.total);
+  const tie = sorted.length > 1 && sorted[0].r.total === sorted[1].r.total;
+  return `<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تأخير</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
+    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td><td class="num">${p.r.latePending ? N(p.r.latePending) : '–'}</td><td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
+    ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div></div>`).join('')}
+    <p class="note">${tie ? 'تعادل في النقاط. ' : ''}مجموع الرهان والغرامات: ${N(ps.reduce((a, p) => a + (+c.bet || 0) + p.r.fines, 0))}</p>`;
+}
+const weekDaysOf = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
 
 export function rulesCard(c) {
   return `<table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}</tbody></table>
@@ -84,10 +124,14 @@ export function rulesCard(c) {
     <li>كل زيادة تُحسب، ولا سقف للنقاط.</li>
     <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي.</li>
     <li>غرامة النقص عن الأدنى: ${N(c.penMin)} عن كل يوم.</li>
-    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم قبل نهاية اليوم الذي يليه.</li>
-    <li>التعديل بعد المهلة لا يُحتسب، والمشرف يرى كل تعديل.</li>
+    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم خلال 24 ساعة بعد نهايته.</li>
+    <li>بعد أول حفظ: ${N(30)} دقيقة للتعديل الحر، ثم يُقفل اليوم.</li>
+    <li>بعدها تصحيح واحد فقط: إن نقصت النقاط اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف، ويجب ذكر السبب.</li>
+    <li>آخر يوم في الأسبوع يُسجَّل قبل نهاية الأسبوع، الساعة 6 صباحًا.</li>
+    <li>التسجيل بعد المهلة: نقاطه معلقة حتى يقرها المشرف، وعليه غرامة التأخر دائمًا.</li>
+    <li>اليوم الذي لا يُسجَّل: عليه غرامة التأخر وغرامة الحد الأدنى.</li>
     <li>الرهان: ${N(c.bet)} لكل متسابق.</li>
-    <li>نقاط كل متسابق مخفية عن الآخر حتى تُعلن النتائج في نهاية الأسبوع.</li>
+    <li>نقاط كل متسابق مخفية عن الآخر حتى نهاية الأسبوع، ثم تظهر النتائج للجميع تلقائيًا.</li>
   </ul>`;
 }
 
