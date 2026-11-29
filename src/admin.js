@@ -55,7 +55,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   // كل المعلقات في كل الأسابيع
   function pendings() {
     const out = [];
-    for (const w of allWeeks(T(), st.weeks)) for (const p of players(w.weekStart)) for (const x of p.r.rows) if (x.latePending || x.fixPending) out.push({ ws: w.weekStart, p, x });
+    for (const w of allWeeks(T(), st.weeks)) if (!w.finalAt) for (const p of players(w.weekStart)) for (const x of p.r.rows) if (x.latePending || x.fixPending) out.push({ ws: w.weekStart, p, x });
     return out;
   }
 
@@ -82,6 +82,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   // ── قرار المشرف لليوم: اعتماد، رفض، تعديل ──
   function decisionHtml(ws, p, x) {
     const c = cfgOf(ws), key = `${p.id}|${x.d}`, pend = x.latePending || x.fixPending;
+    if (c.finalAt) return '<p class="note">🔒 الأسبوع مغلق نهائيًا.</p>';
     if (st.editing === key) {
       const v = Object.assign({}, x.used || (x.fix && x.fix.v) || (x.base && x.base.v) || {});
       return `<div class="edit-dec" data-key="${esc(key)}"><p><b>تعديل أرقام ${esc(p.name)} يوم ${dayLabel(x.d)}</b></p>
@@ -141,16 +142,16 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     </section>
     <section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : ended ? '<span class="pill l2">ظاهرة للجميع</span>' : '<span class="pill">تظهر عند نهاية الأسبوع</span>'}</h2>
       ${weekResults(ps, c)}
-      ${ended ? (c.finalAt ? '<p class="note">🔒 اعتمدت النتائج النهائية، فلا يُقبل أي تسجيل جديد لهذا الأسبوع.</p>' : `<p class="note">قبل الاعتماد النهائي يستطيع المتسابق تسجيل الأيام التي فاتته متأخرًا.${pendings().some((k) => k.ws === ws) ? ' ⚠ في هذا الأسبوع معلقات لم تقرّها بعد.' : ''}</p>`) : ''}
-      <div class="row mt">${ended ? `<button id="fin" class="${c.finalAt ? 'ghost' : ''}">${c.finalAt ? 'إلغاء الاعتماد النهائي' : 'اعتماد النتائج النهائية'}</button>` : ''}<button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
+      ${ended ? (c.finalAt ? '<p class="note">🔒 اعتُمدت النتائج النهائية: أُغلق هذا الأسبوع نهائيًا، فلا تسجيل ولا تعديل.</p>' : `<p class="note">قبل الاعتماد النهائي يستطيع المتسابق تسجيل الأيام التي فاتته متأخرًا.${pendings().some((k) => k.ws === ws) ? ' ⚠ في هذا الأسبوع معلقات لم تقرّها بعد.' : ''}</p>`) : ''}
+      <div class="row mt">${ended && !c.finalAt ? '<button id="fin">اعتماد النتائج النهائية</button>' : ''}<button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
 
     $('#wp').onclick = () => { st.week = weeks[i - 1]; st.open = null; st.editing = null; renderPanel(); };
     $('#wn').onclick = () => { st.week = weeks[i + 1]; st.open = null; st.editing = null; renderPanel(); };
     for (const b of $$('[data-open]', main)) b.onclick = () => { const k = b.dataset.open + '|' + b.dataset.d; st.open = st.open === k ? null : k; st.editing = null; renderPanel(); };
     bindDecisions(renderPanel);
     $('#csv').onclick = () => exportCsv(ws, c, ps);
-    twoStep($('#fin'), 'اضغط مرة أخرى للتأكيد', async () => {
-      try { await store.saveWeek(ws, { finalAt: c.finalAt ? null : Date.now() }); toast(c.finalAt ? 'أُلغي الاعتماد النهائي' : '✅ اعتُمدت النتائج النهائية'); } catch (e) { toast(errMsg(e)); }
+    twoStep($('#fin'), 'اضغط مرة أخرى: سيُغلق الأسبوع نهائيًا', async () => {
+      try { await store.saveWeek(ws, { finalAt: Date.now() }); toast('✅ اعتُمدت النتائج النهائية'); } catch (e) { toast(errMsg(e)); }
     });
   }
 

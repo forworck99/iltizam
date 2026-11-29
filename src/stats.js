@@ -38,8 +38,8 @@ export function cfgForWeek(ws, template, weeks) {
 export const currentWeek = (template, now = Date.now()) => weekStartOf(ymdTZ(now), withDefaults(template).weekStart);
 export const weekDays = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
 export const weekEnd = (ws) => dayStart(add(ws, 7)); // الساعة 6 صباح اليوم الثامن
-// المهلة: 24 ساعة بعد نهاية اليوم، وآخر يوم في الأسبوع ينتهي مع نهاية الأسبوع
-export const dayDeadline = (d, ws) => (add(ws, 6) === d ? weekEnd(ws) : dayStart(add(d, 2)));
+// المهلة: 24 ساعة بعد نهاية اليوم، ومنها آخر يوم في الأسبوع
+export const dayDeadline = (d) => dayStart(add(d, 2));
 
 export function allWeeks(template, weeks, now = Date.now()) {
   const t = withDefaults(template), cur = currentWeek(t, now), out = [];
