@@ -1,7 +1,7 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
 import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf } from './util.js';
 import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN } from './stats.js';
-import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, weekLabel, dayLabel } from './ui.js';
+import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel } from './ui.js';
 
 const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
 const taskLv = (t, x) => (x >= +t.full ? 3 : x >= +t.mid ? 2 : x >= +t.min ? 1 : 0);
@@ -13,7 +13,7 @@ export const hizb = (n) => {
 };
 
 export function startPlayer(store, user, main) {
-  const st = { cfg: null, me: undefined, logs: [], decs: {}, weeks: {}, loaded: 0, view: null, selD: null, mode: 'form', draft: null, note: '', saved: null, resWeek: null, res: {}, resSub: null };
+  const st = { cfg: null, me: undefined, logs: [], decs: {}, weeks: {}, loaded: 0, view: null, selD: null, mode: 'form', draft: null, note: '', saved: null, resWeek: null, res: {}, board: '' };
   const unsub = [];
   const ready = () => { if (st.loaded >= 3) render(); };
   const once = (f) => { let d = false; return (x) => { f(x); if (!d) { d = true; st.loaded++; } ready(); }; };
@@ -34,14 +34,16 @@ export function startPlayer(store, user, main) {
 
   // نتائج الجميع: تُقرأ بعد نهاية الأسبوع فقط
   function subResults(ws) {
-    if (st.resSub && st.resSub.ws === ws) return;
-    if (st.resSub) st.resSub.off.forEach((f) => f && f());
-    const box = (st.res[ws] = { logs: null, decs: {}, err: false });
-    st.resSub = { ws, off: [
-      store.watchWeekLogs(ws, (l) => { box.logs = l; render(); }, () => { box.err = true; render(); }),
-      store.watchWeekDecisions(ws, (d) => { box.decs = d; render(); }, () => {}),
-    ] };
+    if (st.res[ws]) return;
+    const box = (st.res[ws] = { logs: null, decs: {}, err: false, off: [] });
+    box.off.push(store.watchWeekLogs(ws, (l) => { box.logs = l; render(); }, () => { box.err = true; render(); }));
+    box.off.push(store.watchWeekDecisions(ws, (d) => { box.decs = d; render(); }, () => {}));
   }
+  const weekPlayers = (ws, t, now) => {
+    const box = st.res[ws], c = cfgForWeek(ws, t, st.weeks);
+    if (!box || !box.logs) return null;
+    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => ({ uid, name: l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق', r: weekSummary(l, (box.decs || {})[uid] || {}, c, now) }));
+  };
 
   function render() {
     if (st.loaded < 3) return;
@@ -82,7 +84,7 @@ export function startPlayer(store, user, main) {
       ${r.latePending || r.fixPending ? `<p class="hold-note">معلق حتى قرار المشرف: ${r.latePending ? `${N(r.latePending)} نقطة تأخير` : ''}${r.latePending && r.fixPending ? ' و' : ''}${r.fixPending ? `${N(r.fixPending)} نقطة تصحيح` : ''}</p>` : ''}
       <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="hold">معلق</span><span class="miss">ناقص</span></div>
     </section>
-    ${resultsCard(t, cur, now)}
+    ${resultsCard(t, cur, now)}${st.board || ''}
     ${extras(C)}`;
 
     bindDay(sel, sc);
@@ -219,17 +221,23 @@ export function startPlayer(store, user, main) {
     const ended = allWeeks(t, st.weeks, now).map((w) => w.weekStart).filter((ws) => now >= weekEnd(ws));
     if (!ended.length) return `<section class="card"><h2>النتائج</h2><p class="note">تظهر نتائج الجميع تلقائيًا ${esc(dn(add(cur, 7)))} ${N(dm(add(cur, 7)))} الساعة 6 صباحًا، عند نهاية الأسبوع.</p></section>`;
     if (!st.resWeek || !ended.includes(st.resWeek)) st.resWeek = ended[ended.length - 1];
-    const ws = st.resWeek; subResults(ws);
+    for (const w of ended) subResults(w);
+    const ws = st.resWeek;
     const box = st.res[ws] || {}, c = cfgForWeek(ws, t, st.weeks);
     let body;
     if (box.err) body = '<p class="note">تظهر النتائج خلال ساعة من نهاية الأسبوع. إن طال ذلك، فأخبر المشرف.</p>';
     else if (!box.logs) body = '<p class="note">جارٍ التحميل…</p>';
-    else {
-      const byUid = groupBy(box.logs, 'uid');
-      const ps = Object.entries(byUid).map(([uid, l]) => ({ name: l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق', r: weekSummary(l, (box.decs || {})[uid] || {}, c, now) }));
-      body = weekResults(ps, c);
+    else body = weekResults(weekPlayers(ws, t, now), c);
+    // الترتيب العام التشريفي من كل الأسابيع المنتهية
+    const totals = {};
+    for (const w of ended) {
+      const ps = weekPlayers(w, t, now); if (!ps) continue;
+      const top = ps.slice().sort((a, b) => b.r.total - a.r.total);
+      for (const p of ps) { const o = (totals[p.uid] ||= { name: p.name, total: 0, wins: 0 }); o.total += p.r.total; o.name = p.name; }
+      if (top.length && top[0].r.total > 0 && !(top[1] && top[1].r.total === top[0].r.total)) totals[top[0].uid].wins++;
     }
-    return `<section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : '<span class="pill">مؤقتة حتى اعتماد المشرف</span>'}</h2>
+    st.board = overallBoard(totals, ended.length);
+    return `<section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : '<span class="pill">أولية</span>'}</h2>
       ${ended.length > 1 ? `<div class="seg wrap">${ended.slice().reverse().slice(0, 6).map((w) => `<button class="${w === ws ? 'on' : ''}" data-rw="${w}">${N(dm(w))}</button>`).join('')}</div>` : ''}
       <p class="note">أسبوع ${weekLabel(ws)}</p>${body}
       <p class="note">النقاط المعلقة لا تدخل المجموع حتى يقرها المشرف، وتتحدّث النتائج مع كل قرار.</p></section>`;
@@ -274,5 +282,5 @@ export function startPlayer(store, user, main) {
   const tick = setInterval(() => { if (!document.activeElement || !document.activeElement.matches('input,select,textarea')) render(); }, 60000);
   const onNet = () => render();
   window.addEventListener('online', onNet);
-  return () => { unsub.forEach((u) => u && u()); if (st.resSub) st.resSub.off.forEach((f) => f && f()); clearInterval(tick); clearTimeout(st.lockT); window.removeEventListener('online', onNet); };
+  return () => { unsub.forEach((u) => u && u()); Object.values(st.res).forEach((b) => b.off && b.off.forEach((f) => f && f())); clearInterval(tick); clearTimeout(st.lockT); window.removeEventListener('online', onNet); };
 }

@@ -1,7 +1,7 @@
 // لوحة تحكم المشرف: ترى كل شيء، وتقرّ المعلقات، وتعدّل أي يوم، وتضبط التحدي كل أسبوع
 import { esc, N, add, dm, dn, weekStartOf } from './util.js';
 import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV } from './stats.js';
-import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, weekLabel, dayLabel } from './ui.js';
+import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, overallBoard, weekLabel, dayLabel } from './ui.js';
 import RULES from '../firestore.rules';
 
 export function startAdmin(store, user, main, tabsEl, projectId) {
@@ -145,6 +145,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       ${ended ? (c.finalAt ? '<p class="note">🔒 اعتُمدت النتائج النهائية: أُغلق هذا الأسبوع نهائيًا، فلا تسجيل ولا تعديل.</p>' : `<p class="note">قبل الاعتماد النهائي يستطيع المتسابق تسجيل الأيام التي فاتته متأخرًا.${pendings().some((k) => k.ws === ws) ? ' ⚠ في هذا الأسبوع معلقات لم تقرّها بعد.' : ''}</p>`) : ''}
       <div class="row mt">${ended && !c.finalAt ? '<button id="fin">اعتماد النتائج النهائية</button>' : ''}<button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
 
+    main.insertAdjacentHTML('beforeend', board());
     $('#wp').onclick = () => { st.week = weeks[i - 1]; st.open = null; st.editing = null; renderPanel(); };
     $('#wn').onclick = () => { st.week = weeks[i + 1]; st.open = null; st.editing = null; renderPanel(); };
     for (const b of $$('[data-open]', main)) b.onclick = () => { const k = b.dataset.open + '|' + b.dataset.d; st.open = st.open === k ? null : k; st.editing = null; renderPanel(); };
@@ -153,6 +154,16 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     twoStep($('#fin'), 'اضغط مرة أخرى: سيُغلق الأسبوع نهائيًا', async () => {
       try { await store.saveWeek(ws, { finalAt: Date.now() }); toast('✅ اعتُمدت النتائج النهائية'); } catch (e) { toast(errMsg(e)); }
     });
+  }
+
+  function board() {
+    const ended = allWeeks(T(), st.weeks).filter((w) => Date.now() >= weekEnd(w.weekStart)), totals = {};
+    for (const w of ended) {
+      const ps = players(w.weekStart).slice().sort((a, b) => b.r.total - a.r.total);
+      for (const p of ps) { const o = (totals[p.id] ||= { name: p.name, total: 0, wins: 0 }); o.total += p.r.total; }
+      if (ps.length && ps[0].r.total > 0 && !(ps[1] && ps[1].r.total === ps[0].r.total)) totals[ps[0].id].wins++;
+    }
+    return ended.length ? overallBoard(totals, ended.length) : '';
   }
 
   // ── المعلقات ──

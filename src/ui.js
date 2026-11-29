@@ -115,9 +115,13 @@ export function weekResults(ps, c) {
       <span class="medal" aria-hidden="true"><span>${tie ? '🤝' : '🏆'}</span></span>
       <span class="wtxt"><b>${tie ? 'تعادل' : esc(top.name)}</b><small>${tie ? 'النقاط متساوية' : `${N(top.r.total)} نقطة`}</small></span>
       <span class="wtag">${fin ? '✓ معتمد' : 'مؤقت'}</span></button>` : '';
-  return `${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تأخير</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
+  // الأيام التي لم تُسجَّل في نتائج أولية: قيد الانتظار
+  const waiting = (p) => fin ? [] : p.r.rows.filter((x) => !x.logged && !x.dec).map((x) => x.d);
+  const anyWait = !fin && sorted.some((p) => waiting(p).length);
+  return `${fin ? '' : '<p class="prelim">📋 نتائج أولية، وتصير نهائية بعد اعتماد المشرف</p>'}${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تأخير</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
     ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td><td class="num">${p.r.latePending ? N(p.r.latePending) : '–'}</td><td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
-    ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div></div>`).join('')}
+    ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return !fin && x && !x.logged && !x.dec ? `<span class="wait" title="${esc(dn(d))}: قيد الانتظار">⏳</span>` : `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div>${waiting(p).length ? `<p class="note">⏳ قيد الانتظار: ${waiting(p).map((d) => esc(dn(d))).join('، ')}</p>` : ''}</div>`).join('')}
+    ${anyWait ? '<p class="note">الأيام التي لم تُسجَّل بعد قيد الانتظار، وتُحسم عند مراجعة المشرف واعتماده النتائج.</p>' : ''}
     <p class="note">${tie ? 'تعادل في النقاط. ' : ''}مجموع الرهان والغرامات: ${N(ps.reduce((a, p) => a + (+c.bet || 0) + p.r.fines, 0))}</p>`;
 }
 const weekDaysOf = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
@@ -133,14 +137,15 @@ export function rulesCard(c) {
     <li>من منعه عذر من الصلاة، يقرأ ورد القيام قراءةً، ويُحسب له كاملًا.</li>
     <li>بعد أول حفظ: ${N(30)} دقيقة للتعديل الحر، ثم يُقفل اليوم.</li>
     <li>بعدها تصحيح واحد فقط: إن نقصت النقاط اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف، ويجب ذكر السبب.</li>
-    <li>آخر يوم في الأسبوع يُسجَّل قبل نهاية الأسبوع، الساعة 6 صباحًا، ولا تُحسب عليه غرامة التأخر إلا إذا لم يُسجَّل خلال 24 ساعة بعد نهايته.</li>
+    <li>آخر يوم في الأسبوع يُسجَّل قبل نهاية الأسبوع، الساعة 6 صباحًا.</li>
     <li>غرامة النقص عن الأدنى: ${N(c.penMin)} عن كل يوم.</li>
     <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم خلال 24 ساعة بعد نهايته.</li>
     <li>التسجيل بعد المهلة: نقاطه معلقة حتى يقرها المشرف، وعليه غرامة التأخر دائمًا، ويُحاسَب على الحد الأدنى بما يعتمده المشرف من أرقامه.</li>
     <li>اليوم الذي لا يُسجَّل: عليه غرامة التأخر فقط، ويمكن تسجيله متأخرًا حتى يعتمد المشرف النتائج النهائية للأسبوع.</li>
     <li>الرهان أقله ${N(10000)} لكل متسابق، ويمكن زيادته باتفاق المتسابقَين.</li>
-    <li>الغرامات تُضاف إلى الرهان، ويأخذ الفائز المجموع كله في النهاية.</li>
+    <li>الغرامات تُضاف إلى الرهان، ويأخذ فائز الأسبوع المجموع كله.</li>
     <li>مدة التحدي ${N(c.minWeeks)} أسابيع على الأقل.</li>
+    <li>الفائز في نهاية التحدي هو صاحب أكثر النقاط في مجموع الأسابيع، وفوزه تشريفي بلا مبلغ.</li>
     <li>مبلغ مرهون قدره ${N(c.deposit)}، يأخذه المتسابق الآخر إذا توقف أحدهما قبل نهاية الأسابيع ${N(c.minWeeks)}.</li>
     <li>من تأخر في دفع غراماته ومستحقاته ${N(c.payDays)} أيام بعد نهاية الأسبوع، يُعدّ منسحبًا تلقائيًا، ويأخذ الآخر المبلغ المرهون.</li>
     <li>نقاط كل متسابق مخفية عن الآخر حتى نهاية الأسبوع، ثم تظهر النتائج للجميع تلقائيًا.</li>
@@ -177,3 +182,13 @@ if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
   }
   if (navigator.vibrate) try { navigator.vibrate([10, 40, 10]); } catch { /* لا شيء */ }
 });
+
+// الترتيب العام للتحدي كله: تشريفي بلا مبلغ
+export function overallBoard(totals, weeksN) {
+  const list = Object.values(totals).sort((a, b) => b.total - a.total);
+  if (!list.length) return '';
+  const tie = list.length > 1 && list[0].total === list[1].total;
+  return `<section class="card"><h2>الترتيب العام <span class="pill">تشريفي</span></h2>
+    <p class="note">مجموع النقاط في ${N(weeksN)} ${weeksN === 1 ? 'أسبوع' : 'أسابيع'} انتهت. فوز التحدي تشريفي بلا مبلغ.</p>
+    <table><tbody>${list.map((p, i) => `<tr><td>${i === 0 && !tie ? '🎖️ ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.total)}</b> نقطة</td><td class="num">${N(p.wins)} ${p.wins === 1 ? 'أسبوع' : 'أسابيع'} فوز</td></tr>`).join('')}</tbody></table></section>`;
+}
