@@ -119,7 +119,7 @@ const weekDaysOf = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
 
 export function rulesCard(c) {
   return `<table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}</tbody></table>
-  <ul class="rules">
+  <ol class="rules">
     <li>مكافأة المتوسط ${N(c.bonusMid)} نقطة، ومكافأة الكامل ${N(c.bonusFull)} نقطة، إذا بلغت كل المهام المستوى نفسه.</li>
     <li>كل زيادة تُحسب، ولا سقف للنقاط.</li>
     <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي.</li>
@@ -132,7 +132,7 @@ export function rulesCard(c) {
     <li>اليوم الذي لا يُسجَّل: عليه غرامة التأخر وغرامة الحد الأدنى.</li>
     <li>الرهان: ${N(c.bet)} لكل متسابق.</li>
     <li>نقاط كل متسابق مخفية عن الآخر حتى نهاية الأسبوع، ثم تظهر النتائج للجميع تلقائيًا.</li>
-  </ul>`;
+  </ol>`;
 }
 
 export function resultsList(results) {
