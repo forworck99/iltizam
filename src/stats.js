@@ -9,6 +9,7 @@ export const DEFAULT_CONFIG = {
   weekStart: '2026-11-29', // أول أسبوع في التحدي، ومنه تُحسب الأسابيع التالية تلقائيًا
   bet: 10000, penMin: 5000, penLate: 2500, bonusMid: 15, bonusFull: 30,
   minWeeks: 10, deposit: 60000, payDays: 3, // قواعد التحدي كله
+  zones: {}, // توقيت كل متسابق: { uid: 'Africa/Nouakchott' }
   tasks: [
     { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 6, mid: 15, full: 30, per: 1, pts: 1 },
     { id: 'dh', name: 'الذكر', unit: 'دقيقة', min: 6, mid: 20, full: 40, per: 2, pts: 1 },
@@ -35,14 +36,14 @@ export function cfgForWeek(ws, template, weeks) {
   return c;
 }
 
-export const currentWeek = (template, now = Date.now()) => weekStartOf(ymdTZ(now), withDefaults(template).weekStart);
+export const currentWeek = (template, now = Date.now(), tz) => weekStartOf(ymdTZ(now, tz), withDefaults(template).weekStart);
 export const weekDays = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
-export const weekEnd = (ws) => dayStart(add(ws, 7)); // الساعة 6 صباح اليوم الثامن
-// المهلة: 24 ساعة بعد نهاية اليوم، ومنها آخر يوم في الأسبوع
-export const dayDeadline = (d) => dayStart(add(d, 2));
+export const weekEnd = (ws) => dayStart(add(ws, 7)); // الساعة 6 صباح اليوم الثامن بتوقيت المشرف
+// المهلة: 24 ساعة بعد نهاية اليوم بتوقيت المتسابق، ومنها آخر يوم في الأسبوع
+export const dayDeadline = (d, tz) => dayStart(add(d, 2), tz);
 
-export function allWeeks(template, weeks, now = Date.now()) {
-  const t = withDefaults(template), cur = currentWeek(t, now), out = [];
+export function allWeeks(template, weeks, now = Date.now(), tz) {
+  const t = withDefaults(template), cur = currentWeek(t, now, tz), out = [];
   for (let w = t.weekStart; w <= cur; w = add(w, 7)) out.push(cfgForWeek(w, t, weeks));
   return out;
 }
@@ -65,54 +66,41 @@ const ZERO = { pts: 0, bonus: 0, total: 0, l: 0 };
 export const anomalies = (v, c) => c.tasks.filter((t) => (+((v || {})[t.id]) || 0) > Math.max(3 * (+t.full || 0), 1)).map((t) => t.name);
 
 /*
-  يوم واحد لمتسابق واحد:
-  - أول حفظ يفتح 30 دقيقة للتعديل الحر، والمحتسب آخر حفظ داخلها، وما بعدها لا يُحتسب.
-  - بعدها تصحيح واحد فقط: إن نقصت نقاطه اعتُمد فورًا، وإن زادت عُلّقت الزيادة.
-  - التسجيل بعد المهلة: كل نقاطه معلقة، وعليه غرامة التأخر.
-  - قرار المشرف: approve (اعتماد المعلق)، reject (رفضه)، set (أرقام يكتبها المشرف).
-  - اعتماد المتأخر يُسقط غرامة الحد الأدنى إن بلغها، ولا يُسقط غرامة التأخر.
+  يوم واحد لمتسابق واحد (c.tz توقيته):
+  - يُسجَّل اليوم خلال 24 ساعة بعد نهايته فقط. بعدها لا يُقبل أبدًا: نقاطه صفر، وعليه غرامة التأخر وغرامة الحد الأدنى.
+  - أول حفظ يفتح 30 دقيقة للتعديل الحر، والمحتسب آخر حفظ داخلها.
+  - بعدها تصحيح واحد فقط: إن نقصت نقاطه اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف.
+  - قرار المشرف: approve أو reject للتصحيح المعلق، وset لأرقام يكتبها بنفسه في أي يوم.
 */
 export function dayInfo(d, logs, decision, c, now = Date.now()) {
-  const ws = c.weekStart, dl = dayDeadline(d, ws), today = ymdTZ(now);
-  // بعد الاعتماد النهائي للأسبوع لا يُقبل أي تسجيل جديد
+  const tz = c.tz, dl = dayDeadline(d, tz), today = ymdTZ(now, tz);
+  // بعد الاعتماد النهائي للأسبوع لا يُقبل أي تسجيل جديد، وبعد المهلة لا يُقبل حفظ جديد
   const list = (logs || []).filter((e) => !c.finalAt || e.ts <= c.finalAt).sort((a, b) => a.ts - b.ts);
-  const saves = list.filter((e) => (e.kind || 'log') === 'log');
+  const saves = list.filter((e) => (e.kind || 'log') === 'log' && e.ts <= dl);
   const first = saves[0];
-  const editUntil = first ? first.ts + EDIT_MIN * 60e3 : 0;
+  const editUntil = first ? Math.min(first.ts + EDIT_MIN * 60e3, dl) : 0;
   const base = first ? saves.filter((e) => e.ts <= editUntil).pop() : null;
-  const fix = first ? list.find((e) => e.kind === 'fix' && e.ts > editUntil) || null : null;
-  const ignored = list.filter((e) => e.ts > editUntil && e !== fix).length;
+  const fix = first ? list.find((e) => e.kind === 'fix' && e.ts > first.ts) || null : null;
+  const ignored = list.filter((e) => e !== fix && !(e.kind === 'log' && e.ts <= editUntil)).length;
   const logged = !!first;
-  const late = logged ? first.ts > dl : now >= dl;
+  const late = !logged && now >= dl;
   const dec = decision || null;
 
   const baseS = base ? score(base.v, c) : ZERO;
   const fixS = fix ? score(fix.v, c) : null;
-  let used = base ? base.v : null, s = baseS, fixPending = 0, latePending = 0, fixAuto = false;
+  let used = base ? base.v : null, counted = baseS, fixPending = 0, fixAuto = false;
   if (fix) {
-    if (fixS.total <= baseS.total) { used = fix.v; s = fixS; fixAuto = true; } else fixPending = fixS.total - baseS.total;
+    if (fixS.total <= baseS.total) { used = fix.v; counted = fixS; fixAuto = true; } else fixPending = fixS.total - baseS.total;
   }
-  let counted = s, ok = logged;
-  if (dec && dec.action === 'set') {
-    used = dec.v || {}; counted = score(used, c); fixPending = 0; ok = true;
-  } else if (late && logged) {
-    if (!dec) { latePending = fixPending ? fixS.total : s.total; fixPending = 0; counted = ZERO; ok = false; }
-    else if (dec.action === 'approve') { if (fixPending) { used = fix.v; counted = fixS; fixPending = 0; } }
-    else { counted = ZERO; used = null; fixPending = 0; ok = false; }
-  } else if (fixPending && dec) {
-    if (dec.action === 'approve') { used = fix.v; counted = fixS; }
-    fixPending = 0;
-  }
-  // اليوم الذي لا يُسجَّل عليه غرامة التأخر فقط. والمتأخر يُحاسَب على الحد الأدنى بأرقامه
-  const rejected = !!(dec && dec.action === 'reject' && late && logged);
-  const lvl = ok ? counted.l : (late && logged && !dec ? s.l : 0);
+  if (dec && dec.action === 'set') { used = dec.v || {}; counted = score(used, c); fixPending = 0; }
+  else if (fixPending && dec) { if (dec.action === 'approve') { used = fix.v; counted = fixS; } fixPending = 0; }
   const has = logged || (dec && dec.action === 'set');
-  const below = d < today && has && (rejected || lvl === 0);
+  const below = has ? d < today && counted.l === 0 : late;
   const fines = (below ? +c.penMin || 0 : 0) + (late ? +c.penLate || 0 : 0);
   return {
-    d, logged, late, first, base, fix, used, s: counted, counted: ok, baseS, fixS, fixAuto, fixPending, latePending,
+    d, logged, late, first, base, fix, used, s: counted, counted: has, baseS, fixS, fixAuto, fixPending, latePending: 0,
     dec, deadline: dl, editUntil, editable: logged && now <= editUntil, canFix: logged && now > editUntil && !fix,
-    ignored, flags: used ? anomalies(used, c) : [], list, below, fines, pending: !logged && now < dl,
+    closed: !logged && now >= dl, ignored, flags: used ? anomalies(used, c) : [], list, below, fines, pending: !logged && now < dl,
     pendingSync: list.some((e) => e.pending),
   };
 }
@@ -125,7 +113,7 @@ export function groupBy(logs, key) {
 
 // ملخص أسبوع متسابق واحد
 export function weekSummary(logs, decisions, c, now = Date.now()) {
-  const today = ymdTZ(now), byDate = groupBy(logs, 'date');
+  const today = ymdTZ(now, c.tz), byDate = groupBy(logs, 'date');
   const rows = weekDays(c).filter((d) => d <= today).map((d) => dayInfo(d, byDate[d], (decisions || {})[d], c, now));
   const r = { week: c.weekStart, rows, total: 0, lv: [0, 0, 0, 0], fines: 0, lateN: 0, belowN: 0, logged: 0, latePending: 0, fixPending: 0, best: null, pendingN: 0 };
   for (const x of rows) {
@@ -142,10 +130,10 @@ export function weekSummary(logs, decisions, c, now = Date.now()) {
 }
 
 // سلسلة الأيام المتتالية المحتسبة التي بلغ فيها الحد الأدنى
-export function streak(logs, decisionsByWeek, template, weeks, now = Date.now()) {
-  const today = ymdTZ(now), byDate = groupBy(logs, 'date'), t = withDefaults(template);
+export function streak(logs, decisionsByWeek, template, weeks, now = Date.now(), tz) {
+  const today = ymdTZ(now, tz), byDate = groupBy(logs, 'date'), t = withDefaults(template);
   const ok = (day) => {
-    const ws = weekStartOf(day, t.weekStart), c = cfgForWeek(ws, t, weeks);
+    const ws = weekStartOf(day, t.weekStart), c = Object.assign(cfgForWeek(ws, t, weeks), { tz });
     const x = dayInfo(day, byDate[day], ((decisionsByWeek || {})[ws] || {})[day], c, now);
     return x.logged && x.s.l >= 1;
   };

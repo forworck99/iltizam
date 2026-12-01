@@ -1,5 +1,5 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
-import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf } from './util.js';
+import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName } from './util.js';
 import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN } from './stats.js';
 import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel } from './ui.js';
 
@@ -13,7 +13,7 @@ export const hizb = (n) => {
 };
 
 export function startPlayer(store, user, main) {
-  const st = { cfg: null, me: undefined, logs: [], decs: {}, weeks: {}, loaded: 0, view: null, selD: null, mode: 'form', draft: null, note: '', saved: null, resWeek: null, res: {}, board: '' };
+  const st = { cfg: null, me: undefined, logs: [], decs: {}, weeks: {}, loaded: 0, view: null, selD: null, mode: 'view', draft: null, note: '', saved: null, resWeek: null, res: {}, board: '' };
   const unsub = [];
   const ready = () => { if (st.loaded >= 3) render(); };
   const once = (f) => { let d = false; return (x) => { f(x); if (!d) { d = true; st.loaded++; } ready(); }; };
@@ -27,7 +27,10 @@ export function startPlayer(store, user, main) {
 
   const T = () => withDefaults(st.cfg);
   const wsOf = (d) => weekStartOf(d, T().weekStart);
-  const cfgOf = (d) => cfgForWeek(wsOf(d), T(), st.weeks);
+  // توقيت كل متسابق يضبطه المشرف، وإلا فتوقيت الجهاز لصاحبه وتوقيت المشرف لغيره
+  const tzOf = (uid) => ((T().zones || {})[uid]) || (uid === user.uid ? DEVICE_TZ : TZ);
+  const myTz = () => tzOf(user.uid);
+  const cfgOf = (d) => Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz() });
   const myDecs = (ws) => ((st.decs[ws] || {})[user.uid]) || {};
   const byDate = () => groupBy(st.logs, 'date');
   const info = (d, now = Date.now()) => dayInfo(d, byDate()[d], myDecs(wsOf(d))[d], cfgOf(d), now);
@@ -42,76 +45,91 @@ export function startPlayer(store, user, main) {
   const weekPlayers = (ws, t, now) => {
     const box = st.res[ws], c = cfgForWeek(ws, t, st.weeks);
     if (!box || !box.logs) return null;
-    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => ({ uid, name: l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق', r: weekSummary(l, (box.decs || {})[uid] || {}, c, now) }));
+    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => ({ uid, name: l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق', r: weekSummary(l, (box.decs || {})[uid] || {}, Object.assign({}, c, { tz: tzOf(uid) }), now) }));
   };
 
   function render() {
     if (st.loaded < 3) return;
     if (!st.me) return renderName();
-    const t = T(), now = Date.now(), td = ymdTZ(now);
+    const t = T(), now = Date.now(), tz = myTz(), td = ymdTZ(now, tz);
 
     if (td < t.weekStart) {
       main.innerHTML = `<section class="card hero"><h2>أهلًا ${esc(st.me.name)}</h2>
         <p class="big-msg">يبدأ التحدي <b>${dayLabel(t.weekStart)}</b> الساعة <b>6 صباحًا</b></p>
-        <p class="countdown">بعد <b>${esc(fmtDur(dayStart(t.weekStart) - now))}</b></p>
+        <p class="countdown">بعد <b>${esc(fmtDur(dayStart(t.weekStart, tz) - now))}</b></p>
         <p class="note">اليوم في التحدي يبدأ الساعة 6 صباحًا، فما تفعله قبلها يُحسب لليوم السابق.</p></section>${extras(cfgOf(t.weekStart))}`;
       return bindExtras();
     }
 
-    const cur = currentWeek(t, now);
+    const cur = currentWeek(t, now, tz);
     if (!st.view) st.view = cur;
     if (!st.selD) { const y = add(td, -1); st.selD = y >= t.weekStart && !info(y).logged && now < info(y).deadline ? y : td; st.view = wsOf(st.selD); }
-    const C = cfgForWeek(st.view, t, st.weeks), days = weekDays(C);
+    const C = Object.assign(cfgForWeek(st.view, t, st.weeks), { tz }), days = weekDays(C);
     const sel = info(st.selD), sc = cfgOf(st.selD);
     const r = weekSummary(st.logs, myDecs(st.view), C, now);
     const rowOf = Object.fromEntries(r.rows.map((x) => [x.d, x]));
-    const weeks = allWeeks(t, st.weeks, now).map((w) => w.weekStart);
+    const weeks = allWeeks(t, st.weeks, now, tz).map((w) => w.weekStart);
     const vi = weeks.indexOf(st.view);
-    const stk = streak(st.logs, Object.fromEntries(Object.entries(st.decs).map(([ws, m]) => [ws, m[user.uid] || {}])), t, st.weeks, now);
+    const stk = streak(st.logs, Object.fromEntries(Object.entries(st.decs).map(([ws, m]) => [ws, m[user.uid] || {}])), t, st.weeks, now, tz);
     const pendingSync = st.logs.some((e) => e.pending);
-    if (st.mode !== 'fix' && !st.draft) st.draft = Object.assign({}, (sel.base && sel.base.v) || {});
+    if (!st.draft) st.draft = Object.assign({}, sel.logged ? sel.used || {} : memGet(st.selD));
 
     main.innerHTML = `
     ${pendingSync ? '<div class="sync">⏳ حُفظ على جهازك، ويُرفع عند عودة الاتصال</div>' : ''}
     <section class="card hero">
       <p class="hello">أهلًا <b>${esc(st.me.name)}</b></p>
       <div class="wnav"><button class="ghost sm" id="wp" ${vi > 0 ? '' : 'disabled'} aria-label="الأسبوع السابق">›</button><b>${weekLabel(st.view)}</b><button class="ghost sm" id="wn" ${vi < weeks.length - 1 ? '' : 'disabled'} aria-label="الأسبوع التالي">‹</button></div>
-      <div class="strip daypick">${days.map((d) => { const x = rowOf[d]; return `<button class="${lvClass(x)} ${d === st.selD ? 'sel' : ''}" ${d <= td ? `data-day="${d}"` : 'disabled'} aria-pressed="${d === st.selD}"><span>${esc(d === td ? 'اليوم' : dn(d).replace(/^ال/, ''))}</span><small>${N(dm(d))}</small><b class="n">${x && (x.logged || x.dec) ? (x.counted ? x.s.total : x.latePending) : '–'}</b></button>`; }).join('')}</div>
+      <div class="strip daypick">${days.map((d) => { const x = rowOf[d]; return `<button class="${lvClass(x)} ${d === st.selD ? 'sel' : ''}" ${d <= td ? `data-day="${d}"` : 'disabled'} aria-pressed="${d === st.selD}"><span>${esc(d === td ? 'اليوم' : dn(d).replace(/^ال/, ''))}</span><small>${N(dm(d))}</small><b class="n">${x && (x.logged || x.dec) ? x.s.total : '–'}</b></button>`; }).join('')}</div>
     </section>
     ${dayPanel(sel, sc, now)}
     <section class="card"><h2>أسبوعي <span class="note">${weekLabel(st.view)}</span></h2>
       <div class="wk3"><div><b class="n">${r.total}</b><span>نقطة معتمدة</span></div><div><b class="n">${stk}</b><span>${stk === 1 ? 'يوم' : 'أيام'} متتالية</span></div><div class="${r.fines ? 'bad' : ''}"><b class="n">${r.fines}</b><span>غرامات</span></div></div>
-      ${r.latePending || r.fixPending ? `<p class="hold-note">معلق حتى قرار المشرف: ${r.latePending ? `${N(r.latePending)} نقطة تأخير` : ''}${r.latePending && r.fixPending ? ' و' : ''}${r.fixPending ? `${N(r.fixPending)} نقطة تصحيح` : ''}</p>` : ''}
+      ${r.fixPending ? `<p class="hold-note">معلق حتى قرار المشرف: ${N(r.fixPending)} نقطة تصحيح</p>` : ''}
       <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="hold">معلق</span><span class="miss">ناقص</span></div>
+      <p class="note">توقيتك: ${esc(zoneName(tz))}</p>
     </section>
     ${resultsCard(t, cur, now)}${st.board || ''}
     ${extras(C)}`;
 
     bindDay(sel, sc);
-    for (const b of $$('[data-day]', main)) b.onclick = () => { st.selD = b.dataset.day; st.mode = 'form'; st.draft = null; st.note = ''; st.saved = null; render(); };
-    $('#wp').onclick = () => { st.view = weeks[vi - 1]; st.selD = add(st.view, 6) <= td ? add(st.view, 6) : td; st.draft = null; st.mode = 'form'; render(); };
-    $('#wn').onclick = () => { st.view = weeks[vi + 1]; st.selD = add(st.view, 6) <= td ? add(st.view, 6) : td; st.draft = null; st.mode = 'form'; render(); };
+    for (const b of $$('[data-day]', main)) b.onclick = () => { st.selD = b.dataset.day; st.mode = 'view'; st.draft = null; st.note = ''; st.saved = null; render(); };
+    $('#wp').onclick = () => { st.view = weeks[vi - 1]; st.selD = add(st.view, 6) <= td ? add(st.view, 6) : td; st.draft = null; st.mode = 'view'; render(); };
+    $('#wn').onclick = () => { st.view = weeks[vi + 1]; st.selD = add(st.view, 6) <= td ? add(st.view, 6) : td; st.draft = null; st.mode = 'view'; render(); };
     for (const b of $$('[data-rw]', main)) b.onclick = () => { st.resWeek = b.dataset.rw; render(); };
     bindExtras();
   }
+
+  // ── الحفظ المؤقت على الجهاز حتى لا تُنسى الأرقام ──
+  const memKey = (d) => `iltizam:mem:${user.uid}:${d}`;
+  const memGet = (d) => { try { return JSON.parse(localStorage.getItem(memKey(d)) || '{}'); } catch { return {}; } };
+  const memSet = (d, o) => { try { if (Object.keys(o).length) localStorage.setItem(memKey(d), JSON.stringify(o)); else localStorage.removeItem(memKey(d)); } catch { /* لا شيء */ } };
 
   // ── لوحة اليوم المختار ──
   function dayPanel(x, c, now) {
     const head = `<div class="row between"><h2>${dayLabel(x.d)}</h2>${levelPill(x)}</div>${dayBadges(x) ? `<p>${dayBadges(x)}</p>` : ''}`;
     const fin = !!c.finalAt;
-    // لم يُسجَّل بعد، أو ما زال في ربع الساعة… نصف الساعة الحرة
-    if (!fin && (!x.logged || x.editable)) {
-      const lateNow = now > x.deadline;
-      const left = x.editable ? x.editUntil - now : 0;
+    // لم يُسجَّل بعد، وما زال في مهلته: نموذج الحفظ
+    if (!fin && !x.logged && !x.closed) {
+      const left = x.deadline - now;
       return `<section class="card form">${head}
-        ${!x.logged && lateNow ? '<p class="warn">⚠ مرّت مهلة هذا اليوم: سيُسجَّل متأخرًا، وتبقى نقاطه معلقة حتى يقرها المشرف، وعليه غرامة التأخر.</p>' : ''}
-        ${x.editable ? `<p class="lock">✏️ يمكنك التعديل حتى الساعة ${esc(fmtClock(x.editUntil))}، بقي ${esc(fmtDur(left))}</p>` : ''}
-        ${formHtml(c, false)}
-        ${slider('sv', x.logged ? 'اسحب لحفظ التعديل' : 'اسحب للحفظ')}
-        <p class="note center">${x.logged ? `بعد ${N(EDIT_MIN)} دقيقة من أول حفظ يُقفل اليوم.` : !lateNow ? `المهلة: ${esc(dn(ymdTZ(x.deadline)))} ${N(dm(ymdTZ(x.deadline)))} الساعة 6 صباحًا` : ''}</p>
-      </section>${st.saved && st.saved.d === x.d ? savedCard(c) : ''}`;
+        ${formHtml(c, true)}
+        ${slider('sv', 'اسحب لحفظ اليوم')}
+        <p class="note center">المهلة: ${esc(dn(ymdTZ(x.deadline, c.tz)))} ${N(dm(ymdTZ(x.deadline, c.tz)))} الساعة 6 صباحًا، بقي ${esc(fmtDur(left))}</p>
+        <p class="note center">📌 زر الحفظ المؤقت بجانب كل مهمة يحفظ الرقم على جهازك حتى تعود.</p>
+      </section>`;
     }
-    // نافذة التصحيح الوحيدة
+    // انتهت المهلة دون تسجيل
+    if (!x.logged) {
+      return `<section class="card">${head}<p class="lock">${fin ? '🔒 اعتمد المشرف النتائج النهائية لهذا الأسبوع.' : '⛔ انتهت مهلة هذا اليوم دون تسجيل، فلا يمكن تسجيله، وعليه غرامة التأخر وغرامة الحد الأدنى.'}</p></section>`;
+    }
+    // التعديل الحر أو التصحيح بعد التأكيد
+    if (!fin && st.mode === 'edit' && x.editable) {
+      return `<section class="card form fixing">${head}
+        <p class="warn">✏️ تعديل حر حتى الساعة ${esc(fmtClock(x.editUntil, c.tz))}، بقي ${esc(fmtDur(x.editUntil - now))}</p>
+        ${formHtml(c, false)}
+        ${slider('sv', 'اسحب لحفظ التعديل')}
+        <button class="ghost wide" id="fc">إلغاء</button></section>`;
+    }
     if (!fin && st.mode === 'fix' && x.canFix) {
       const s = score(st.draft, c), more = s.total > x.baseS.total;
       return `<section class="card form fixing">${head}
@@ -124,25 +142,37 @@ export function startPlayer(store, user, main) {
         <button class="ghost wide" id="fc">إلغاء</button>
       </section>`;
     }
-    // اليوم مقفل: عرض النتيجة
-    const v = x.used || (x.base && x.base.v) || {};
+    // اليوم محفوظ ومجمّد: عرض النتيجة وزر التعديل
+    const v = x.used || {};
     return `<section class="card">${head}
       <table><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${N(v[t.id] ?? 0)} ${esc(t.unit)}</td><td class="num">${N(taskPts(t, v[t.id]))} نقطة</td></tr>`).join('')}
       <tr><td>المكافأة</td><td></td><td class="num">${N(score(v, c).bonus)} نقطة</td></tr>
       <tr class="sum"><td>المعتمد</td><td></td><td class="num">${N(x.s.total)} نقطة</td></tr></tbody></table>
       ${x.fix ? `<p class="note">طلبت تصحيحًا${x.fix.note ? `: «${esc(x.fix.note)}»` : ''}</p>` : ''}
-      ${fin ? '<p class="lock">🔒 اعتمد المشرف النتائج النهائية لهذا الأسبوع.</p>' : x.canFix ? `<button class="ghost wide" id="fx">طلب تصحيح</button><p class="note center">يُسمح بتصحيح واحد فقط لكل يوم.</p>` : x.fix ? '<p class="lock">🔒 هذا اليوم مقفل نهائيًا.</p>' : ''}
+      ${fin ? '<p class="lock">🔒 اعتمد المشرف النتائج النهائية لهذا الأسبوع.</p>'
+        : x.editable ? `<button class="ghost wide" id="ed">✏️ تعديل النتائج</button><p class="note center">التعديل الحر متاح حتى الساعة ${esc(fmtClock(x.editUntil, c.tz))}.</p>`
+        : x.canFix ? '<button class="ghost wide" id="fx">طلب تصحيح</button><p class="note center">يُسمح بتصحيح واحد فقط لكل يوم.</p>'
+        : '<p class="lock">🔒 هذا اليوم مقفل نهائيًا.</p>'}
     </section>${st.saved && st.saved.d === x.d ? savedCard(c) : ''}`;
   }
 
-  function formHtml(c, locked) {
-    return `<div id="tasks">${c.tasks.map((t) => taskBox(t, st.draft[t.id], locked)).join('')}</div><div class="total" id="tot" aria-live="polite"></div>`;
+  function formHtml(c, mem) {
+    const saved = mem ? memGet(st.selD) : {};
+    return `<div id="tasks">${c.tasks.map((t) => taskBox(t, st.draft[t.id], false, mem ? saved[t.id] !== undefined : null)).join('')}</div><div class="total" id="tot" aria-live="polite"></div>`;
   }
 
   function bindDay(x, c) {
-    const fx = $('#fx'); if (fx) fx.onclick = () => { st.mode = 'fix'; st.draft = Object.assign({}, x.used || (x.base && x.base.v) || {}); st.note = ''; render(); };
-    const fc = $('#fc'); if (fc) fc.onclick = () => { st.mode = 'form'; st.draft = null; render(); };
+    const ed = $('#ed'); if (ed) ed.onclick = async () => {
+      if (!(await confirmDialog('تعديل النتائج', 'هل تريد فعلًا تعديل نتائج هذا اليوم؟', 'نعم، أريد التعديل', 'لا'))) return;
+      st.mode = 'edit'; st.draft = Object.assign({}, x.used || {}); render();
+    };
+    const fx = $('#fx'); if (fx) fx.onclick = async () => {
+      if (!(await confirmDialog('طلب تصحيح', 'هذا تصحيح واحد فقط لهذا اليوم، ولا تعديل بعده. هل تريد المتابعة؟', 'نعم، أريد التصحيح', 'لا'))) return;
+      st.mode = 'fix'; st.draft = Object.assign({}, x.used || {}); st.note = ''; render();
+    };
+    const fc = $('#fc'); if (fc) fc.onclick = () => { st.mode = 'view'; st.draft = null; render(); };
     if (!$('#tasks')) return;
+    const memOn = !x.logged;
     const upd = () => {
       for (const t of c.tasks) {
         const box = main.querySelector(`[data-box="${String(t.id).replace(/["\\]/g, '')}"]`); if (!box) continue;
@@ -166,19 +196,27 @@ export function startPlayer(store, user, main) {
       for (const ch of box.querySelectorAll('[data-set]')) ch.onclick = () => set(t[ch.dataset.set]);
       inp.oninput = () => { st.draft[id] = inp.value === '' ? '' : Math.max(0, Math.min(9999, Math.floor(+inp.value || 0))); upd(); };
       inp.onfocus = () => inp.select();
+      const pin = box.querySelector('.pin');
+      if (pin && memOn) pin.onclick = () => {
+        const m = memGet(st.selD);
+        if (pin.classList.contains('on') && +m[id] === Math.floor(+st.draft[id] || 0)) { delete m[id]; pin.classList.remove('on'); toast('أُزيل الحفظ المؤقت'); }
+        else { m[id] = Math.max(0, Math.floor(+st.draft[id] || 0)); pin.classList.add('on'); toast(`📌 حُفظ ${t.name} مؤقتًا على جهازك`); }
+        memSet(st.selD, m);
+      };
     }
     const fn = $('#fn'); if (fn) fn.oninput = () => { st.note = fn.value; };
     upd();
     const values = () => { const v = {}; for (const t of c.tasks) v[t.id] = Math.max(0, Math.min(9999, Math.floor(+st.draft[t.id] || 0))); return v; };
     const send = async (kind, v, note) => {
-      const ws = wsOf(x.d), p = store.addLog2(ws, { uid: user.uid, name: st.me.name, kind, note: note || '', date: x.d, v });
-      st.saved = { d: x.d, v }; st.mode = 'form'; st.draft = Object.assign({}, v); st.note = '';
+      const ws = wsOf(x.d), d = x.d, p = store.addLog2(ws, { uid: user.uid, name: st.me.name, kind, note: note || '', date: d, v });
+      st.saved = { d, v }; st.mode = 'view'; st.draft = Object.assign({}, v); st.note = '';
+      if (kind === 'log') memSet(d, {});
       toast(navigator.onLine === false ? '⏳ حُفظ على جهازك، ويُرفع عند الاتصال' : '✅ تم الحفظ');
       render(); window.scrollTo({ top: 0, behavior: 'smooth' });
       try { await p; } catch (e) { st.saved = null; toast(errMsg(e)); render(); }
     };
     bindSlider($('#sv'), async () => {
-      const v = values();
+      const v = values(), now = Date.now();
       if (st.mode === 'fix') {
         const more = score(v, c).total > x.baseS.total;
         if (more && !st.note.trim()) { toast('اكتب سبب التصحيح أولًا'); $('#fn').focus(); return; }
@@ -187,18 +225,23 @@ export function startPlayer(store, user, main) {
         if (!ok) return;
         return send('fix', v, st.note.trim());
       }
-      if (x.base && c.tasks.every((t) => (+x.base.v[t.id] || 0) === v[t.id])) { toast('لم يتغير شيء'); return; }
-      if (x.logged && Date.now() > x.editUntil) { toast('انتهت مدة التعديل الحر'); render(); return; }
+      if (st.mode === 'edit') {
+        if (now > x.editUntil) { toast('انتهت مدة التعديل الحر'); st.mode = 'view'; render(); return; }
+        if (c.tasks.every((t) => (+((x.used || {})[t.id]) || 0) === v[t.id])) { toast('لم يتغير شيء'); return; }
+        return send('log', v, '');
+      }
+      if (x.logged) { toast('هذا اليوم محفوظ من قبل'); render(); return; }
+      if (now > x.deadline) { toast('انتهت مهلة هذا اليوم'); render(); return; }
       return send('log', v, '');
     });
-    // يُحدَّث عدّاد التعديل الحر، ويُقفل اليوم في وقته
-    if (x.editable) { clearTimeout(st.lockT); st.lockT = setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('input,textarea')) render(); }, Math.min(60e3, x.editUntil - Date.now() + 500)); }
+    // يُقفل نموذج التعديل في وقته
+    if (x.editable || !x.logged) { clearTimeout(st.lockT); st.lockT = setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('input,textarea')) render(); }, Math.max(1000, Math.min(60e3, (x.logged ? x.editUntil : x.deadline) - Date.now() + 500))); }
   }
 
-  function taskBox(t, val, locked) {
+  function taskBox(t, val, locked, pinned) {
     const v = val ?? '';
     return `<div class="tk" data-box="${esc(t.id)}">
-      <div class="tk-h"><b>${esc(t.name)}</b><span class="tp"></span></div>
+      <div class="tk-h"><b>${esc(t.name)}</b><span class="tp"></span>${pinned === null || pinned === undefined ? '' : `<button type="button" class="pin ${pinned ? 'on' : ''}" aria-label="حفظ ${esc(t.name)} مؤقتًا">📌</button>`}</div>
       <div class="stp"><button class="minus" ${locked ? 'disabled' : ''} aria-label="إنقاص ${esc(t.name)}">−</button>
         <label><input type="number" inputmode="numeric" min="0" max="9999" step="1" value="${esc(v)}" placeholder="0" ${locked ? 'disabled' : ''} aria-label="${esc(t.name)} بال${esc(t.unit)}"><span>${esc(t.unit)}</span><small class="hz"></small></label>
         <button class="plus" ${locked ? 'disabled' : ''} aria-label="زيادة ${esc(t.name)}">+</button></div>
@@ -218,7 +261,7 @@ export function startPlayer(store, user, main) {
 
   // ── نتائج الجميع ──
   function resultsCard(t, cur, now) {
-    const ended = allWeeks(t, st.weeks, now).map((w) => w.weekStart).filter((ws) => now >= weekEnd(ws));
+    const ended = allWeeks(t, st.weeks, now, myTz()).map((w) => w.weekStart).filter((ws) => now >= weekEnd(ws));
     if (!ended.length) return `<section class="card"><h2>النتائج</h2><p class="note">تظهر نتائج الجميع تلقائيًا ${esc(dn(add(cur, 7)))} ${N(dm(add(cur, 7)))} الساعة 6 صباحًا، عند نهاية الأسبوع.</p></section>`;
     if (!st.resWeek || !ended.includes(st.resWeek)) st.resWeek = ended[ended.length - 1];
     for (const w of ended) subResults(w);
@@ -240,7 +283,7 @@ export function startPlayer(store, user, main) {
     return `<section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : '<span class="pill">أولية</span>'}</h2>
       ${ended.length > 1 ? `<div class="seg wrap">${ended.slice().reverse().slice(0, 6).map((w) => `<button class="${w === ws ? 'on' : ''}" data-rw="${w}">${N(dm(w))}</button>`).join('')}</div>` : ''}
       <p class="note">أسبوع ${weekLabel(ws)}</p>${body}
-      <p class="note">النقاط المعلقة لا تدخل المجموع حتى يقرها المشرف، وتتحدّث النتائج مع كل قرار.</p></section>`;
+      <p class="note">نقاط التصحيح المعلقة لا تدخل المجموع حتى يقرها المشرف، وتتحدّث النتائج مع كل قرار.</p></section>`;
   }
 
   function extras(c) {

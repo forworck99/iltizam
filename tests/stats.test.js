@@ -21,8 +21,8 @@ test('اليوم يبدأ 6 صباحًا، ولا يتأثر بالتوقيت ا
 });
 
 test('المهلة 24 ساعة بعد نهاية اليوم، ومنها آخر يوم في الأسبوع', () => {
-  assert.equal(dayDeadline('2026-11-29', '2026-11-29'), dayStart('2026-12-01'));
-  assert.equal(dayDeadline('2026-12-05', '2026-11-29'), dayStart('2026-12-07'));
+  assert.equal(dayDeadline('2026-11-29'), dayStart('2026-12-01'));
+  assert.equal(dayDeadline('2026-12-05'), dayStart('2026-12-07'));
   assert.equal(weekEnd('2026-11-29'), dayStart('2026-12-06'));
 });
 
@@ -62,36 +62,38 @@ test('تصحيح بالنقص يُعتمد فورًا، وبالزيادة تُ�
   assert.equal(two.s.total, 15);
 });
 
-test('التسجيل المتأخر معلق، واعتماده يُسقط غرامة الأدنى لا غرامة التأخر', () => {
-  const d = '2026-11-29', dl = dayDeadline(d, '2026-11-29'), now = dl + 5 * 3600e3;
+test('بعد المهلة لا يُقبل التسجيل أبدًا، وعلى اليوم الغرامتان', () => {
+  const d = '2026-11-29', dl = dayDeadline(d), now = dl + 5 * 3600e3;
   const late = dayInfo(d, [log(d, FULL, dl + MIN)], null, W, now);
-  assert.equal(late.late, true); assert.equal(late.s.total, 0); assert.equal(late.latePending, 136);
-  assert.equal(late.fines, W.penLate); // أرقامه بلغت الأدنى فلا غرامة أدنى
-  const lateLow = dayInfo(d, [log(d, { en: 1 }, dl + MIN)], null, W, now);
-  assert.equal(lateLow.fines, W.penLate + W.penMin);
-  const ok = dayInfo(d, [log(d, FULL, dl + MIN)], { action: 'approve' }, W, now);
-  assert.equal(ok.s.total, 136); assert.equal(ok.latePending, 0); assert.equal(ok.fines, W.penLate);
-  const no = dayInfo(d, [log(d, FULL, dl + MIN)], { action: 'reject' }, W, now);
-  assert.equal(no.s.total, 0); assert.equal(no.fines, W.penLate + W.penMin);
+  assert.equal(late.logged, false); assert.equal(late.s.total, 0); assert.equal(late.closed, true);
+  assert.equal(late.fines, W.penLate + W.penMin);
+  const ok = dayInfo(d, [log(d, FULL, dl - MIN)], null, W, now);
+  assert.equal(ok.logged, true); assert.equal(ok.s.total, 136); assert.equal(ok.fines, 0);
 });
 
-test('يوم بلا تسجيل: غرامة التأخر فقط بعد المهلة، ولا شيء قبلها', () => {
+test('يوم بلا تسجيل: لا غرامة قبل انتهاء مهلته', () => {
   const d = '2026-11-29';
   assert.equal(dayInfo(d, [], null, W, pst('2026-11-30', 9)).fines, 0);
-  assert.equal(dayInfo(d, [], null, W, dayDeadline(d, '2026-11-29') + MIN).fines, W.penLate);
+  assert.equal(dayInfo(d, [], null, W, dayDeadline(d) - MIN).fines, 0);
+  assert.equal(dayInfo(d, [], null, W, dayDeadline(d) + MIN).fines, W.penLate + W.penMin);
 });
 
-test('الاعتماد النهائي يمنع ما يُسجَّل بعده', () => {
-  const d = '2026-11-29', dl = dayDeadline(d, '2026-11-29'), fin = dl + 3600e3;
-  const F = Object.assign({}, W, { finalAt: fin });
-  const x = dayInfo(d, [log(d, FULL, fin + MIN)], null, F, fin + 2 * 3600e3);
-  assert.equal(x.logged, false); assert.equal(x.fines, W.penLate);
+test('كل متسابق بتوقيت بلده', () => {
+  const M = Object.assign({}, W, { tz: 'Africa/Nouakchott' });
+  // الساعة 7 صباحًا في موريتانيا = 11 مساءً في سياتل من اليوم السابق
+  const t = Date.UTC(2026, 11, 1, 7, 0);
+  assert.equal(ymdTZ(t, 'Africa/Nouakchott'), '2026-12-01');
+  assert.equal(ymdTZ(t), '2026-11-30');
+  assert.equal(new Date(dayDeadline('2026-11-29', 'Africa/Nouakchott')).toISOString(), '2026-12-01T06:00:00.000Z');
+  const x = dayInfo('2026-11-29', [], null, M, Date.UTC(2026, 11, 1, 6, 1));
+  assert.equal(x.closed, true);
+  assert.equal(dayInfo('2026-11-29', [], null, W, Date.UTC(2026, 11, 1, 6, 1)).closed, false);
 });
 
 test('تعديل المشرف يعتمد أرقامه، وتبقى غرامة التأخر', () => {
-  const d = '2026-11-29', dl = dayDeadline(d, '2026-11-29');
-  const x = dayInfo(d, [log(d, LOW, dl + MIN)], { action: 'set', v: MID }, W, dl + 3600e3);
-  assert.equal(x.s.total, 68); assert.equal(x.fines, W.penLate);
+  const d = '2026-11-29', dl = dayDeadline(d);
+  const x = dayInfo(d, [log(d, LOW, dl - MIN)], { action: 'set', v: MID }, W, dl + 3600e3);
+  assert.equal(x.s.total, 68); assert.equal(x.fines, 0);
   const y = dayInfo(d, [], { action: 'set', v: MID }, W, dl + 3600e3);
   assert.equal(y.s.total, 68); assert.equal(y.fines, W.penLate);
 });

@@ -1,5 +1,5 @@
 // لوحة تحكم المشرف: ترى كل شيء، وتقرّ المعلقات، وتعدّل أي يوم، وتضبط التحدي كل أسبوع
-import { esc, N, add, dm, dn, weekStartOf } from './util.js';
+import { esc, N, add, dm, dn, weekStartOf, TZ, ZONES, zoneName } from './util.js';
 import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV } from './stats.js';
 import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, overallBoard, weekLabel, dayLabel } from './ui.js';
 import RULES from '../firestore.rules';
@@ -22,6 +22,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   const T = () => withDefaults(st.cfg);
   const cfgOf = (ws) => cfgForWeek(ws, st.cfg, st.weeks);
   const nameOf = (uid) => { const u = st.users.find((k) => k.id === uid); return (u && (u.name || u.email)) || 'متسابق'; };
+  const tzOf = (uid) => ((T().zones || {})[uid]) || TZ;
   const isPlayer = (u) => (u.email || '').toLowerCase() !== (user.email || '').toLowerCase();
 
   // يحفظ إعدادات كل أسبوع مضى أو جارٍ، حتى لا يغيّر تعديلٌ لاحق نتائجه
@@ -49,13 +50,13 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   function players(ws) {
     const c = cfgOf(ws), logs = st.logs.filter((l) => l.ws === ws), by = groupBy(logs, 'uid');
     const ids = new Set([...st.users.filter(isPlayer).map((u) => u.id), ...Object.keys(by)]);
-    return [...ids].map((id) => ({ id, name: nameOf(id), r: weekSummary(by[id] || [], ((st.decs[ws] || {})[id]) || {}, c) }));
+    return [...ids].map((id) => ({ id, name: nameOf(id), tz: tzOf(id), r: weekSummary(by[id] || [], ((st.decs[ws] || {})[id]) || {}, Object.assign({}, c, { tz: tzOf(id) })) }));
   }
 
   // كل المعلقات في كل الأسابيع
   function pendings() {
     const out = [];
-    for (const w of allWeeks(T(), st.weeks)) if (!w.finalAt) for (const p of players(w.weekStart)) for (const x of p.r.rows) if (x.latePending || x.fixPending) out.push({ ws: w.weekStart, p, x });
+    for (const w of allWeeks(T(), st.weeks)) if (!w.finalAt) for (const p of players(w.weekStart)) for (const x of p.r.rows) if (x.fixPending) out.push({ ws: w.weekStart, p, x });
     return out;
   }
 
@@ -123,7 +124,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     const t = T(), cur = currentWeek(t), weeks = allWeeks(t, st.weeks).map((w) => w.weekStart);
     if (!st.week || !weeks.includes(st.week)) st.week = cur;
     const ws = st.week, c = cfgOf(ws), ps = players(ws), i = weeks.indexOf(ws), ended = Date.now() >= weekEnd(ws);
-    const cells = (p) => weekDays(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<td><button class="cell ${lvClass(x)} ${st.open === p.id + '|' + d ? 'sel' : ''}" ${x ? `data-open="${esc(p.id)}" data-d="${d}"` : 'disabled'}>${x && (x.logged || x.dec) ? N(x.counted ? x.s.total : x.latePending) : '–'}${x && x.fixPending ? `<i>+${x.fixPending}</i>` : ''}${x && x.flags.length ? '<i>⚠️</i>' : ''}${x && x.dec ? '<i>✓</i>' : ''}</button></td>`; }).join('');
+    const cells = (p) => weekDays(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return `<td><button class="cell ${lvClass(x)} ${st.open === p.id + '|' + d ? 'sel' : ''}" ${x ? `data-open="${esc(p.id)}" data-d="${d}"` : 'disabled'}>${x && (x.logged || x.dec) ? N(x.s.total) : '–'}${x && x.fixPending ? `<i>+${x.fixPending}</i>` : ''}${x && x.flags.length ? '<i>⚠️</i>' : ''}${x && x.dec ? '<i>✓</i>' : ''}</button></td>`; }).join('');
     let detail = '';
     if (st.open) {
       const [pid, d] = st.open.split('|'), p = ps.find((k) => k.id === pid), x = p && p.r.rows.find((k) => k.d === d);
@@ -131,7 +132,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
         <p>${dayBadges(x) || '<span class="note">لا ملاحظات</span>'}</p>
         <p class="note">المعتمد ${N(x.s.total)} نقطة${x.ignored ? ` · ${N(x.ignored)} حفظ بعد المدة لم يُحتسب` : ''}</p>
         ${x.flags.length ? `<p class="warn">⚠️ قيم غير معتادة في: ${esc(x.flags.join('، '))}</p>` : ''}
-        ${dayLog(x, c)}${decisionHtml(ws, p, x)}</div>`;
+        ${dayLog(x, Object.assign({}, c, { tz: p.tz }))}${decisionHtml(ws, p, x)}</div>`;
     }
     main.innerHTML = `<section class="card hero">
       <div class="wnav"><button class="ghost sm" id="wp" ${i > 0 ? '' : 'disabled'} aria-label="الأسبوع السابق">›</button><h2>أسبوع ${weekLabel(ws)}${ws === cur ? ' <span class="pill l2">الحالي</span>' : ''}</h2><button class="ghost sm" id="wn" ${i < weeks.length - 1 ? '' : 'disabled'} aria-label="الأسبوع التالي">‹</button></div>
@@ -173,16 +174,16 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       <div class="row between"><b>${esc(p.name)} · ${dayLabel(x.d)}</b>${levelPill(x)}</div>
       <p>${dayBadges(x)}</p>
       ${x.fix && x.fix.note ? `<p class="quote">«${esc(x.fix.note)}»</p>` : ''}
-      <details><summary>كل الحفظ ووقته</summary>${dayLog(x, cfgOf(ws))}</details>
+      <details><summary>كل الحفظ ووقته</summary>${dayLog(x, Object.assign({}, cfgOf(ws), { tz: p.tz }))}</details>
       ${decisionHtml(ws, p, x)}</div>`).join('') : '<p class="note">✅ لا شيء معلق.</p>'}</section>`;
     bindDecisions(renderQueue);
   }
 
   function exportCsv(ws, c, ps) {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['الأسبوع', 'المتسابق', 'اليوم', ...c.tasks.map((t) => `${t.name} (${t.unit})`), 'المستوى', 'النقاط المعتمدة', 'معلق تأخير', 'معلق تصحيح', 'متأخر', 'الغرامة', 'قرار المشرف', 'سبب التصحيح'];
+    const head = ['الأسبوع', 'المتسابق', 'اليوم', ...c.tasks.map((t) => `${t.name} (${t.unit})`), 'المستوى', 'النقاط المعتمدة', 'معلق تصحيح', 'متأخر', 'الغرامة', 'قرار المشرف', 'سبب التصحيح'];
     const lines = [head.map(q).join(',')];
-    for (const p of ps) for (const x of p.r.rows) lines.push([ws, p.name, x.d, ...c.tasks.map((t) => (x.used ? x.used[t.id] ?? 0 : '')), x.logged ? LV[x.s.l] : 'لم يُسجَّل', x.s.total, x.latePending, x.fixPending, x.late ? 'نعم' : '', x.fines, x.dec ? x.dec.action : '', x.fix ? x.fix.note : ''].map(q).join(','));
+    for (const p of ps) for (const x of p.r.rows) lines.push([ws, p.name, x.d, ...c.tasks.map((t) => (x.used ? x.used[t.id] ?? 0 : '')), x.logged ? LV[x.s.l] : 'لم يُسجَّل', x.s.total, x.fixPending, x.late ? 'نعم' : '', x.fines, x.dec ? x.dec.action : '', x.fix ? x.fix.note : ''].map(q).join(','));
     const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `iltizam-${ws}.csv`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -245,7 +246,14 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     const ps = st.users.filter(isPlayer);
     main.innerHTML = `<section class="card ppl"><h2>المتسابقون</h2>${ps.length ? ps.map((p) => `<div class="person">
       <div class="row"><input class="grow" data-name="${esc(p.id)}" value="${esc(p.name || '')}" maxlength="40" aria-label="الاسم"><button class="ghost sm" data-ren="${esc(p.id)}">حفظ الاسم</button></div>
-      <p class="note" dir="ltr">${esc(p.email || '')}</p></div>`).join('') : '<p class="note">لا أحد بعد.</p>'}</section>`;
+      <p class="note" dir="ltr">${esc(p.email || '')}</p>
+      <label>توقيت بلده</label><select data-tz="${esc(p.id)}">${ZONES.map(([z, n]) => `<option value="${z}" ${z === tzOf(p.id) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('') : '<p class="note">لا أحد بعد.</p>'}
+      <p class="note">يومه يبدأ الساعة 6 صباحًا بتوقيت بلده، ونهاية الأسبوع وظهور النتائج بتوقيت ${esc(zoneName(TZ))}.</p></section>`;
+    for (const sel of $$('[data-tz]', main)) sel.onchange = async () => {
+      const t = JSON.parse(JSON.stringify(T()));
+      t.zones = Object.assign({}, t.zones || {}, { [sel.dataset.tz]: sel.value });
+      try { await store.saveConfig(t); toast(`✅ صار توقيته: ${zoneName(sel.value)}`); } catch (e) { toast(errMsg(e)); }
+    };
     for (const b of $$('[data-ren]', main)) b.onclick = async () => {
       const n = main.querySelector(`[data-name="${b.dataset.ren}"]`).value.trim(); if (!n) return toast('اكتب الاسم');
       try { await store.setUserFlag(b.dataset.ren, { name: n }); toast('✅ حُفظ'); } catch (e) { toast(errMsg(e)); }

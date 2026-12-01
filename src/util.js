@@ -5,12 +5,18 @@ export const ADMIN_EMAIL = 'forworck56@gmail.com';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const N = (x) => `<span class="n">${esc(x)}</span>`;
 
-const ymdFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+// كل متسابق يُحسب يومه بتوقيت بلده، ونهاية الأسبوع وظهور النتائج بتوقيت المشرف
+export const DEVICE_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || TZ; } catch { return TZ; } })();
+export const ZONES = [['America/Los_Angeles', 'سياتل'], ['Africa/Nouakchott', 'موريتانيا'], ['America/New_York', 'نيويورك'], ['Asia/Riyadh', 'السعودية']];
+export const zoneName = (tz) => (ZONES.find((z) => z[0] === tz) || [tz, tz])[1];
+const F = {};
+const ymdF = (tz) => (F['y' + tz] ||= new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }));
+const partsF = (tz) => (F['p' + tz] ||= new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
 
 // «اليوم» في التحدي يبدأ الساعة 6 صباحًا وينتهي 6 صباح اليوم التالي
 export const DAY_HOUR = 6;
-export const dayStart = (s) => tzStart(s, DAY_HOUR);
-export const ymdTZ = (t = Date.now()) => { const d = ymdFmt.format(new Date(t)); return t < dayStart(d) ? add(d, -1) : d; };
+export const dayStart = (s, tz = TZ) => tzStart(s, DAY_HOUR, tz);
+export const ymdTZ = (t = Date.now(), tz = TZ) => { const d = ymdF(tz).format(new Date(t)); return t < dayStart(d, tz) ? add(d, -1) : d; };
 
 export const parse = (s) => { const [a, b, c] = String(s).split('-').map(Number); return new Date(Date.UTC(a, b - 1, c)); };
 export const add = (s, n) => { const d = parse(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -21,23 +27,22 @@ export const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 // بداية الأسبوع الذي يقع فيه يوم معيّن، انطلاقًا من أول أسبوع في التحدي
 export const weekStartOf = (d, anchor) => (d < anchor ? anchor : add(anchor, Math.floor(daysBetween(anchor, d) / 7) * 7));
 
-const partsFmt = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-function tzOffset(t) {
-  const p = partsFmt.formatToParts(new Date(t));
+function tzOffset(t, tz = TZ) {
+  const p = partsF(tz).formatToParts(new Date(t));
   const g = (k) => +p.find((x) => x.type === k).value;
   return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'), g('second')) - t;
 }
-// ساعة معيّنة من يوم معيّن بتوقيت المشرف، بالميلي ثانية
-export function tzStart(s, hour = 0) {
+// ساعة معيّنة من يوم معيّن بتوقيت منطقة معيّنة، بالميلي ثانية
+export function tzStart(s, hour = 0, tz = TZ) {
   const base = parse(s).getTime() + hour * 3600e3;
-  let t = base - tzOffset(base);
-  const o2 = tzOffset(t);
+  let t = base - tzOffset(base, tz);
+  const o2 = tzOffset(t, tz);
   if (base - o2 !== t) t = base - o2;
   return t;
 }
-// مهلة تسجيل اليوم: نهاية اليوم الذي يليه (6 صباح اليوم الذي بعده)
-export const deadline = (s) => dayStart(add(s, 2));
+// مهلة تسجيل اليوم: 24 ساعة بعد نهايته
+export const deadline = (s, tz = TZ) => dayStart(add(s, 2), tz);
 
 export const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} س ${m % 60} د` : `${m} د`; };
-export const fmtClock = (t) => new Intl.DateTimeFormat('ar', { timeZone: TZ, numberingSystem: 'latn', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
-export const fmtTime = (t) => new Intl.DateTimeFormat('ar', { timeZone: TZ, numberingSystem: 'latn', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+export const fmtClock = (t, tz = TZ) => new Intl.DateTimeFormat('ar', { timeZone: tz, numberingSystem: 'latn', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+export const fmtTime = (t, tz = TZ) => new Intl.DateTimeFormat('ar', { timeZone: tz, numberingSystem: 'latn', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(t));

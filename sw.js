@@ -1,7 +1,7 @@
 // Service Worker: يحفظ واجهة التطبيق للعمل دون إنترنت. رقم الإصدار يحدّثه build.mjs تلقائيًا
-const VERSION = '137a684ca6';
+const VERSION = '036becb8ad';
 const CACHE = 'iltizam-' + VERSION;
-const SHELL = ["./","index.html","styles.css","firebase-config.js","manifest.webmanifest","icons/icon-192.png","icons/icon-512.png","icons/apple-touch-icon.png","app.js","chunks/admin-Q6IRTEAO.js","chunks/chunk-CLZ3ED4I.js","chunks/player-LAR5QRM3.js"];
+const SHELL = ["./","index.html","styles.css","firebase-config.js","manifest.webmanifest","icons/icon-192.png","icons/icon-512.png","icons/apple-touch-icon.png","app.js","chunks/admin-XA6XH352.js","chunks/chunk-PDF72UFM.js","chunks/player-VHORBYYT.js"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting()));

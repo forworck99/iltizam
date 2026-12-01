@@ -74,8 +74,7 @@ export function levelPill(x) {
 // حالة اليوم بكلمات قصيرة
 export function dayBadges(x) {
   const b = [];
-  if (x.late) b.push('<span class="tag red">متأخر</span>');
-  if (x.latePending) b.push(`<span class="tag hold">${N(x.latePending)} نقطة معلقة (تأخير)</span>`);
+  if (x.late) b.push('<span class="tag red">انتهت المهلة دون تسجيل</span>');
   if (x.fixPending) b.push(`<span class="tag hold">${N(x.fixPending)} نقطة معلقة (تصحيح)</span>`);
   if (x.fixAuto) b.push('<span class="tag">صُحّح بالنقص</span>');
   if (x.dec) b.push(`<span class="tag ok">${x.dec.action === 'approve' ? 'اعتمده المشرف' : x.dec.action === 'reject' ? 'رفضه المشرف' : 'عدّله المشرف'}</span>`);
@@ -87,7 +86,7 @@ export function dayBadges(x) {
 export function dayLog(x, c) {
   if (!x.list || !x.list.length) return '<p class="note">لا تسجيل.</p>';
   const tag = (e) => e === x.base ? '<span class="pill l2">الحفظ المعتمد</span>' : e === x.fix ? '<span class="pill hold">طلب تصحيح</span>' : (e.kind === 'log' && e.ts <= x.editUntil) ? '<span class="pill">تعديل حر</span>' : '<span class="pill l0">لا يُحتسب</span>';
-  return `<ol class="log">${x.list.map((e) => `<li><b>${esc(fmtTime(e.ts))}</b> ${tag(e)}<br><span class="note">${c.tasks.map((t) => `${esc(t.name)} ${N(e.v[t.id] ?? 0)}`).join(' · ')}</span>${e.note ? `<br><span class="quote">«${esc(e.note)}»</span>` : ''}</li>`).join('')}</ol>`;
+  return `<ol class="log">${x.list.map((e) => `<li><b>${esc(fmtTime(e.ts, c.tz))}</b> ${tag(e)}<br><span class="note">${c.tasks.map((t) => `${esc(t.name)} ${N(e.v[t.id] ?? 0)}`).join(' · ')}</span>${e.note ? `<br><span class="quote">«${esc(e.note)}»</span>` : ''}</li>`).join('')}</ol>`;
 }
 
 // نافذة تأكيد داخل الصفحة
@@ -116,12 +115,12 @@ export function weekResults(ps, c) {
       <span class="wtxt"><b>${tie ? 'تعادل' : esc(top.name)}</b><small>${tie ? 'النقاط متساوية' : `${N(top.r.total)} نقطة`}</small></span>
       <span class="wtag">${fin ? '✓ معتمد' : 'مؤقت'}</span></button>` : '';
   // الأيام التي لم تُسجَّل في نتائج أولية: قيد الانتظار
-  const waiting = (p) => fin ? [] : p.r.rows.filter((x) => !x.logged && !x.dec).map((x) => x.d);
+  const waiting = (p) => fin ? [] : p.r.rows.filter((x) => !x.logged && !x.dec && !x.closed).map((x) => x.d);
   const anyWait = !fin && sorted.some((p) => waiting(p).length);
-  return `${fin ? '' : '<p class="prelim">📋 نتائج أولية، وتصير نهائية بعد اعتماد المشرف</p>'}${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تأخير</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
-    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td><td class="num">${p.r.latePending ? N(p.r.latePending) : '–'}</td><td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
-    ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return !fin && x && !x.logged && !x.dec ? `<span class="wait" title="${esc(dn(d))}: قيد الانتظار">⏳</span>` : `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div>${waiting(p).length ? `<p class="note">⏳ قيد الانتظار: ${waiting(p).map((d) => esc(dn(d))).join('، ')}</p>` : ''}</div>`).join('')}
-    ${anyWait ? '<p class="note">الأيام التي لم تُسجَّل بعد قيد الانتظار، وتُحسم عند مراجعة المشرف واعتماده النتائج.</p>' : ''}
+  return `${fin ? '' : '<p class="prelim">📋 نتائج أولية، وتصير نهائية بعد اعتماد المشرف</p>'}${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
+    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td><td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
+    ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return !fin && x && !x.logged && !x.dec && !x.closed ? `<span class="wait" title="${esc(dn(d))}: قيد الانتظار">⏳</span>` : `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div>${waiting(p).length ? `<p class="note">⏳ قيد الانتظار: ${waiting(p).map((d) => esc(dn(d))).join('، ')}</p>` : ''}</div>`).join('')}
+    ${anyWait ? '<p class="note">الأيام التي ما زالت في مهلتها قيد الانتظار حتى تُسجَّل أو تنتهي مهلتها.</p>' : ''}
     <p class="note">${tie ? 'تعادل في النقاط. ' : ''}مجموع الرهان والغرامات: ${N(ps.reduce((a, p) => a + (+c.bet || 0) + p.r.fines, 0))}</p>`;
 }
 const weekDaysOf = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
@@ -131,24 +130,23 @@ export function rulesCard(c) {
   <ol class="rules">
     <li>مكافأة المتوسط ${N(c.bonusMid)} نقطة، ومكافأة الكامل ${N(c.bonusFull)} نقطة، إذا بلغت كل المهام المستوى نفسه.</li>
     <li>أقصى ما يُحسب لكل مهمة هو حدها الكامل، وما زاد عليه لا يُحسب.</li>
-    <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي.</li>
+    <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي، بتوقيت بلد كل متسابق.</li>
     <li>لا قضاء أبدًا: عمل كل يوم مستقل تمامًا عن غيره.</li>
     <li>القيام يكون بين صلاة العشاء وصلاة الفجر فقط.</li>
     <li>من منعه عذر من الصلاة، يقرأ ورد القيام قراءةً، ويُحسب له كاملًا.</li>
-    <li>بعد أول حفظ: ${N(30)} دقيقة للتعديل الحر، ثم يُقفل اليوم.</li>
+    <li>بعد الحفظ تُجمَّد نتائج اليوم، ولا تُعدَّل إلا بالضغط على زر التعديل وتأكيده. والتعديل الحر متاح ${N(30)} دقيقة من أول حفظ.</li>
     <li>بعدها تصحيح واحد فقط: إن نقصت النقاط اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف، ويجب ذكر السبب.</li>
-    <li>آخر يوم في الأسبوع يُسجَّل قبل نهاية الأسبوع، الساعة 6 صباحًا.</li>
+    <li>لكل يوم مهلة 24 ساعة بعد نهايته للتسجيل، ومنه آخر يوم في الأسبوع.</li>
+    <li>بعد المهلة لا يمكن تسجيل اليوم أبدًا: تُلغى نقاطه، وعليه غرامة التأخر وغرامة الحد الأدنى.</li>
     <li>غرامة النقص عن الأدنى: ${N(c.penMin)} عن كل يوم.</li>
-    <li>غرامة التأخر: ${N(c.penLate)}، إذا لم يُسجَّل اليوم خلال 24 ساعة بعد نهايته.</li>
-    <li>التسجيل بعد المهلة: نقاطه معلقة حتى يقرها المشرف، وعليه غرامة التأخر دائمًا، ويُحاسَب على الحد الأدنى بما يعتمده المشرف من أرقامه.</li>
-    <li>اليوم الذي لا يُسجَّل: عليه غرامة التأخر فقط، ويمكن تسجيله متأخرًا حتى يعتمد المشرف النتائج النهائية للأسبوع.</li>
+    <li>غرامة التأخر: ${N(c.penLate)}.</li>
     <li>الرهان أقله ${N(10000)} لكل متسابق، ويمكن زيادته باتفاق المتسابقَين.</li>
     <li>الغرامات تُضاف إلى الرهان، ويأخذ فائز الأسبوع المجموع كله.</li>
     <li>مدة التحدي ${N(c.minWeeks)} أسابيع على الأقل.</li>
     <li>الفائز في نهاية التحدي هو صاحب أكثر النقاط في مجموع الأسابيع، وفوزه تشريفي بلا مبلغ.</li>
     <li>مبلغ مرهون قدره ${N(c.deposit)}، يأخذه المتسابق الآخر إذا توقف أحدهما قبل نهاية الأسابيع ${N(c.minWeeks)}.</li>
     <li>من تأخر في دفع غراماته ومستحقاته ${N(c.payDays)} أيام بعد نهاية الأسبوع، يُعدّ منسحبًا تلقائيًا، ويأخذ الآخر المبلغ المرهون.</li>
-    <li>نقاط كل متسابق مخفية عن الآخر حتى نهاية الأسبوع، ثم تظهر النتائج للجميع تلقائيًا.</li>
+    <li>نقاط كل متسابق مخفية عن الآخر حتى نهاية الأسبوع، ثم تظهر النتائج للجميع تلقائيًا الساعة 6 صباحًا بتوقيت المشرف.</li>
     <li>بعد اعتماد المشرف النتائج النهائية، تُغلق نتائج الأسبوع نهائيًا، فلا يُقبل أي تسجيل ولا أي تعديل، وتُصرف الجائزة.</li>
 </ol>`;
 }

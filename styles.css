@@ -180,3 +180,6 @@ ol.rules{padding-inline-start:26px}ol.rules li{margin:6px 0;padding-inline-start
 @keyframes conf{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
 .prelim{font-weight:600;background:var(--soft);border-radius:10px;padding:8px 12px;margin:0 0 10px}
 .strip.sm .wait{background:transparent;outline:2px dashed var(--hold);color:var(--hold)}
+.tk-h{align-items:center}.tk-h .tp{margin-inline-start:auto}
+.pin{flex:none;min-height:36px;width:40px;padding:0;border-radius:10px;background:var(--soft);color:var(--ink);font-size:16px;opacity:.55;filter:grayscale(1)}
+.pin.on{opacity:1;filter:none;background:#fcebd4;outline:2px solid var(--hold)}
