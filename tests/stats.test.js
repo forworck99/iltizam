@@ -118,3 +118,9 @@ test('كشف القيم غير المعقولة والقيم الافتراضي�
   assert.equal(DEFAULT_CONFIG.penMin, 5000); assert.equal(DEFAULT_CONFIG.penLate, 2500);
   assert.equal(add('2026-12-31', 1), '2027-01-01');
 });
+
+test('رهان الأسبوع الثابت 30000', async () => {
+  const { cfgForWeek } = await import('../src/stats.js');
+  assert.equal(cfgForWeek('2026-11-29', {}, { '2026-11-29': { bet: 30 } }).bet, 30000);
+  assert.equal(cfgForWeek('2026-12-06', {}, {}).bet, 10000);
+});

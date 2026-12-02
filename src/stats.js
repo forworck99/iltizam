@@ -33,8 +33,12 @@ export function cfgForWeek(ws, template, weeks) {
   const w = (weeks || {})[ws];
   const c = Object.assign({}, t, w ? pick(w) : {}, { weekStart: ws, anchor: t.weekStart, finalAt: (w && w.finalAt) || null });
   if (!Array.isArray(c.tasks) || !c.tasks.length) c.tasks = t.tasks;
+  for (const [d, bet] of BET_FIXED) if (ws <= d && add(ws, 7) > d) c.bet = bet;
   return c;
 }
+
+// رهانات متفق عليها لأسابيع بعينها (التاريخ: أي يوم داخل الأسبوع)
+export const BET_FIXED = [['2026-12-02', 30000]];
 
 export const currentWeek = (template, now = Date.now(), tz) => weekStartOf(ymdTZ(now, tz), withDefaults(template).weekStart);
 export const weekDays = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
