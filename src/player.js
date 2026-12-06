@@ -1,7 +1,7 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
-import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN } from './stats.js';
-import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel } from './ui.js';
+import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName, hourLabel, DAY_HOUR } from './util.js';
+import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE } from './stats.js';
+import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT } from './ui.js';
 
 const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
 const taskLv = (t, x) => (x >= +t.full ? 3 : x >= +t.mid ? 2 : x >= +t.min ? 1 : 0);
@@ -30,7 +30,10 @@ export function startPlayer(store, user, main) {
   // توقيت كل متسابق يضبطه المشرف، وإلا فتوقيت الجهاز لصاحبه وتوقيت المشرف لغيره
   const tzOf = (uid) => ((T().zones || {})[uid]) || (uid === user.uid ? DEVICE_TZ : TZ);
   const myTz = () => tzOf(user.uid);
-  const cfgOf = (d) => Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz() });
+  // ساعة بداية اليوم يضبطها المشرف لكل متسابق، وإلا فـ 12 منتصف الليل لسيدا و6 صباحًا لغيره
+  const hourOf = (uid, name) => { const h = (T().starts || {})[uid]; return h !== undefined && h !== null && h !== '' ? +h : /سيد/.test(name || '') ? 0 : DAY_HOUR; };
+  const myH = () => hourOf(user.uid, st.me && st.me.name);
+  const cfgOf = (d) => Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz(), hour: myH() });
   const myDecs = (ws) => ((st.decs[ws] || {})[user.uid]) || {};
   const byDate = () => groupBy(st.logs, 'date');
   const info = (d, now = Date.now()) => dayInfo(d, byDate()[d], myDecs(wsOf(d))[d], cfgOf(d), now);
@@ -45,32 +48,32 @@ export function startPlayer(store, user, main) {
   const weekPlayers = (ws, t, now) => {
     const box = st.res[ws], c = cfgForWeek(ws, t, st.weeks);
     if (!box || !box.logs) return null;
-    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => ({ uid, name: l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق', r: weekSummary(l, (box.decs || {})[uid] || {}, Object.assign({}, c, { tz: tzOf(uid) }), now) }));
+    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => { const name = l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق'; return { uid, name, r: weekSummary(l, (box.decs || {})[uid] || {}, Object.assign({}, c, { tz: tzOf(uid), hour: hourOf(uid, name) }), now) }; });
   };
 
   function render() {
     if (st.loaded < 3) return;
     if (!st.me) return renderName();
-    const t = T(), now = Date.now(), tz = myTz(), td = ymdTZ(now, tz);
+    const t = T(), now = Date.now(), tz = myTz(), h = myH(), td = ymdTZ(now, tz, h);
 
     if (td < t.weekStart) {
       main.innerHTML = `<section class="card hero"><h2>أهلًا ${esc(st.me.name)}</h2>
-        <p class="big-msg">يبدأ التحدي <b>${dayLabel(t.weekStart)}</b> الساعة <b>6 صباحًا</b></p>
-        <p class="countdown">بعد <b>${esc(fmtDur(dayStart(t.weekStart, tz) - now))}</b></p>
-        <p class="note">اليوم في التحدي يبدأ الساعة 6 صباحًا، فما تفعله قبلها يُحسب لليوم السابق.</p></section>${extras(cfgOf(t.weekStart))}`;
+        <p class="big-msg">يبدأ التحدي <b>${dayLabel(t.weekStart)}</b> الساعة <b>${esc(hourLabel(h))}</b></p>
+        <p class="countdown">بعد <b>${esc(fmtDur(dayStart(t.weekStart, tz, h) - now))}</b></p>
+        <p class="note">يومك في التحدي يبدأ الساعة ${esc(hourLabel(h))}، فما تفعله قبلها يُحسب لليوم السابق.</p></section>${extras(cfgOf(t.weekStart))}`;
       return bindExtras();
     }
 
-    const cur = currentWeek(t, now, tz);
+    const cur = currentWeek(t, now, tz, h);
     if (!st.view) st.view = cur;
     if (!st.selD) { const y = add(td, -1); st.selD = y >= t.weekStart && !info(y).logged && now < info(y).deadline ? y : td; st.view = wsOf(st.selD); }
-    const C = Object.assign(cfgForWeek(st.view, t, st.weeks), { tz }), days = weekDays(C);
+    const C = Object.assign(cfgForWeek(st.view, t, st.weeks), { tz, hour: h }), days = weekDays(C);
     const sel = info(st.selD), sc = cfgOf(st.selD);
     const r = weekSummary(st.logs, myDecs(st.view), C, now);
     const rowOf = Object.fromEntries(r.rows.map((x) => [x.d, x]));
-    const weeks = allWeeks(t, st.weeks, now, tz).map((w) => w.weekStart);
+    const weeks = allWeeks(t, st.weeks, now, tz, h).map((w) => w.weekStart);
     const vi = weeks.indexOf(st.view);
-    const stk = streak(st.logs, Object.fromEntries(Object.entries(st.decs).map(([ws, m]) => [ws, m[user.uid] || {}])), t, st.weeks, now, tz);
+    const stk = streak(st.logs, Object.fromEntries(Object.entries(st.decs).map(([ws, m]) => [ws, m[user.uid] || {}])), t, st.weeks, now, tz, h);
     const pendingSync = st.logs.some((e) => e.pending);
     if (!st.draft) st.draft = Object.assign({}, sel.logged ? sel.used || {} : memGet(st.selD));
 
@@ -82,21 +85,50 @@ export function startPlayer(store, user, main) {
       <div class="strip daypick">${days.map((d) => { const x = rowOf[d]; return `<button class="${lvClass(x)} ${d === st.selD ? 'sel' : ''}" ${d <= td ? `data-day="${d}"` : 'disabled'} aria-pressed="${d === st.selD}"><span>${esc(d === td ? 'اليوم' : dn(d).replace(/^ال/, ''))}</span><small>${N(dm(d))}</small><b class="n">${x && (x.logged || x.dec) ? x.s.total : '–'}</b></button>`; }).join('')}</div>
     </section>
     ${dayPanel(sel, sc, now)}
+    ${storyCard(r.story, C, td, now)}
     <section class="card"><h2>أسبوعي <span class="note">${weekLabel(st.view)}</span></h2>
       <div class="wk3"><div><b class="n">${r.total}</b><span>نقطة معتمدة</span></div><div><b class="n">${stk}</b><span>${stk === 1 ? 'يوم' : 'أيام'} متتالية</span></div><div class="${r.fines ? 'bad' : ''}"><b class="n">${r.fines}</b><span>غرامات</span></div></div>
       ${r.fixPending ? `<p class="hold-note">معلق حتى قرار المشرف: ${N(r.fixPending)} نقطة تصحيح</p>` : ''}
       <div class="legend"><span class="l3">كامل</span><span class="l2">متوسط</span><span class="l1">أدنى</span><span class="hold">معلق</span><span class="miss">ناقص</span></div>
-      <p class="note">توقيتك: ${esc(zoneName(tz))}</p>
+      <p class="note">توقيتك: ${esc(zoneName(tz))}، ويومك يبدأ الساعة ${esc(hourLabel(h))}</p>
     </section>
     ${resultsCard(t, cur, now)}${st.board || ''}
     ${extras(C)}`;
 
     bindDay(sel, sc);
+    bindStory(C, td);
     for (const b of $$('[data-day]', main)) b.onclick = () => { st.selD = b.dataset.day; st.mode = 'view'; st.draft = null; st.note = ''; st.saved = null; render(); };
     $('#wp').onclick = () => { st.view = weeks[vi - 1]; st.selD = add(st.view, 6) <= td ? add(st.view, 6) : td; st.draft = null; st.mode = 'view'; render(); };
     $('#wn').onclick = () => { st.view = weeks[vi + 1]; st.selD = add(st.view, 6) <= td ? add(st.view, 6) : td; st.draft = null; st.mode = 'view'; render(); };
     for (const b of $$('[data-rw]', main)) b.onclick = () => { st.resWeek = b.dataset.rw; render(); };
     bindExtras();
+  }
+
+  // ── قصة الأسبوع: خانة مستقلة عن الجدول اليومي ──
+  function storyCard(s, c, td, now) {
+    if (!s) return '';
+    const inWeek = td >= c.weekStart && td <= add(c.weekStart, 6);
+    const P = N(s.P);
+    let body;
+    if (s.state === 'none') body = !c.finalAt && s.open && inWeek
+      ? `<p class="note">إذا حفظت قصة هذا الأسبوع، فسجّل ذلك هنا في أي يوم. يعتمدها المشرف عند نهاية الأسبوع.</p><button class="wide" id="story">📖 حفظتُ القصة</button>`
+      : '<p class="note">لم تُسجَّل القصة.</p>';
+    else if (s.state === 'claimed') body = `<p class="state">✅ سجّلتَ حفظ القصة يوم ${esc(dn(s.claim.date))} ${N(dm(s.claim.date))}</p><p class="note">⏳ قيد الانتظار حتى يعتمدها المشرف عند نهاية الأسبوع: ${P} نقطة إن اعتمدها، وخصم ${P} إن رفضها.</p>`;
+    else if (s.state === 'approved') body = `<p class="state gain">✅ اعتمدها المشرف: +${P} نقطة</p>`;
+    else if (s.state === 'rejected') body = `<p class="state fine">رفضها المشرف: خصم ${P} نقطة</p>`;
+    else body = `<p class="state fine">لم تُحفظ القصة هذا الأسبوع: خصم ${P} نقطة</p>`;
+    return `<section class="card story"><div class="row between"><h2>📖 قصة الأسبوع</h2><span class="pill">${esc(STORY_TXT[s.state])}</span></div>${body}</section>`;
+  }
+  function bindStory(c, td) {
+    const b = $('#story'); if (!b) return;
+    b.onclick = async () => {
+      if (!(await confirmDialog('حفظ القصة', `هل حفظت قصة هذا الأسبوع فعلًا؟ يعتمدها المشرف عند نهاية الأسبوع: ${c.story} نقطة إن اعتمدها، وخصم ${c.story} إن رفضها.`, 'نعم، حفظتها', 'لا'))) return;
+      const d = td > add(c.weekStart, 6) ? add(c.weekStart, 6) : td;
+      try {
+        const p = store.addLog2(c.weekStart, { uid: user.uid, name: st.me.name, kind: 'log', note: STORY_NOTE, date: d, v: { story: 1 } });
+        toast('✅ سُجّل حفظ القصة'); render(); await p;
+      } catch (e) { toast(errMsg(e)); render(); }
+    };
   }
 
   // ── الحفظ المؤقت على الجهاز حتى لا تُنسى الأرقام ──
@@ -114,7 +146,7 @@ export function startPlayer(store, user, main) {
       return `<section class="card form">${head}
         ${formHtml(c, true)}
         ${slider('sv', 'اسحب لحفظ اليوم')}
-        <p class="note center">المهلة: ${esc(dn(ymdTZ(x.deadline, c.tz)))} ${N(dm(ymdTZ(x.deadline, c.tz)))} الساعة 6 صباحًا، بقي ${esc(fmtDur(left))}</p>
+        <p class="note center">المهلة: ${esc(dn(ymdTZ(x.deadline, c.tz, c.hour)))} ${N(dm(ymdTZ(x.deadline, c.tz, c.hour)))} الساعة ${esc(hourLabel(c.hour))}، بقي ${esc(fmtDur(left))}</p>
         <p class="note center">📌 زر الحفظ المؤقت بجانب كل مهمة يحفظ الرقم على جهازك حتى تعود.</p>
       </section>`;
     }
@@ -261,7 +293,7 @@ export function startPlayer(store, user, main) {
 
   // ── نتائج الجميع ──
   function resultsCard(t, cur, now) {
-    const ended = allWeeks(t, st.weeks, now, myTz()).map((w) => w.weekStart).filter((ws) => now >= weekEnd(ws));
+    const ended = allWeeks(t, st.weeks, now, myTz(), myH()).map((w) => w.weekStart).filter((ws) => now >= weekEnd(ws));
     if (!ended.length) return `<section class="card"><h2>النتائج</h2><p class="note">تظهر نتائج الجميع تلقائيًا ${esc(dn(add(cur, 7)))} ${N(dm(add(cur, 7)))} الساعة 6 صباحًا، عند نهاية الأسبوع.</p></section>`;
     if (!st.resWeek || !ended.includes(st.resWeek)) st.resWeek = ended[ended.length - 1];
     for (const w of ended) subResults(w);

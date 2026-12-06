@@ -10,6 +10,7 @@ export const DEFAULT_CONFIG = {
   bet: 10000, penMin: 5000, penLate: 2500, bonusMid: 15, bonusFull: 30,
   minWeeks: 10, deposit: 60000, payDays: 3, // قواعد التحدي كله
   zones: {}, // توقيت كل متسابق: { uid: 'Africa/Nouakchott' }
+  starts: {}, // ساعة بداية يوم كل متسابق: { uid: 0 }، وافتراضها 6 صباحًا
   tasks: [
     { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 6, mid: 15, full: 30, per: 1, pts: 1 },
     { id: 'dh', name: 'الذكر', unit: 'دقيقة', min: 6, mid: 20, full: 40, per: 2, pts: 1 },
@@ -17,7 +18,25 @@ export const DEFAULT_CONFIG = {
     { id: 'rd', name: 'قراءة البقرة', unit: 'ثمن', min: 4, mid: 20, full: 40, per: 1, pts: 1 },
   ],
 };
-export const WEEK_KEYS = ['title', 'bet', 'penMin', 'penLate', 'bonusMid', 'bonusFull', 'tasks'];
+export const WEEK_KEYS = ['title', 'bet', 'penMin', 'penLate', 'bonusMid', 'bonusFull', 'tasks', 'story', 'plan'];
+
+// الخطة 5 (من أسبوع 6/12/2026): ست مهام يومية، وقصة تُحفظ مرة في الأسبوع
+export const V5_FROM = '2026-12-06';
+export const V5_TASKS = [
+  { id: 'dh', name: 'الذكر', unit: 'دقيقة', min: 5, mid: 10, full: 20, per: 1, pts: 1 },
+  { id: 'sb', name: 'الصلاة الإبراهيمية', unit: 'دقيقة', min: 5, mid: 15, full: 30, per: 1, pts: 1 },
+  { id: 'rd', name: 'قراءة البقرة', unit: 'ثمن', min: 4, mid: 20, full: 40, per: 1, pts: 1 },
+  { id: 'qi', name: 'القيام', unit: 'ثمن', min: 1, mid: 4, full: 8, per: 1, pts: 2 },
+  { id: 'sp', name: 'الرياضة', unit: 'دقيقة', min: 3, mid: 6, full: 11, per: 1, pts: 2 },
+  { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 5, mid: 15, full: 30, per: 1, pts: 1 },
+];
+export const V5 = { tasks: V5_TASKS, story: 100, plan: 5 };
+// يُقبل حتى لو لم يفتح المشرف لوحته بعد
+export const needsV5 = (ws, o) => add(ws, 7) > V5_FROM && (+((o || {}).plan) || 0) < 5;
+
+// تسجيل «حفظتُ القصة»: سجل مستقل لا يدخل في حساب الأيام
+export const STORY_NOTE = '#story';
+export const isStory = (e) => !!e && e.note === STORY_NOTE && !!e.v && +e.v.story === 1;
 export const pick = (o) => Object.fromEntries(WEEK_KEYS.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
 
 export function withDefaults(cfg) {
@@ -33,6 +52,7 @@ export function cfgForWeek(ws, template, weeks) {
   const w = (weeks || {})[ws];
   const c = Object.assign({}, t, w ? pick(w) : {}, { weekStart: ws, anchor: t.weekStart, finalAt: (w && w.finalAt) || null });
   if (!Array.isArray(c.tasks) || !c.tasks.length) c.tasks = t.tasks;
+  if (needsV5(ws, c)) Object.assign(c, JSON.parse(JSON.stringify(V5)));
   for (const [d, bet] of BET_FIXED) if (ws <= d && add(ws, 7) > d) c.bet = bet;
   return c;
 }
@@ -40,14 +60,14 @@ export function cfgForWeek(ws, template, weeks) {
 // رهانات متفق عليها لأسابيع بعينها (التاريخ: أي يوم داخل الأسبوع)
 export const BET_FIXED = [['2026-12-02', 30000]];
 
-export const currentWeek = (template, now = Date.now(), tz) => weekStartOf(ymdTZ(now, tz), withDefaults(template).weekStart);
+export const currentWeek = (template, now = Date.now(), tz, h) => weekStartOf(ymdTZ(now, tz, h), withDefaults(template).weekStart);
 export const weekDays = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
 export const weekEnd = (ws) => dayStart(add(ws, 7)); // الساعة 6 صباح اليوم الثامن بتوقيت المشرف
 // المهلة: 24 ساعة بعد نهاية اليوم بتوقيت المتسابق، ومنها آخر يوم في الأسبوع
-export const dayDeadline = (d, tz) => dayStart(add(d, 2), tz);
+export const dayDeadline = (d, tz, h) => dayStart(add(d, 2), tz, h);
 
-export function allWeeks(template, weeks, now = Date.now(), tz) {
-  const t = withDefaults(template), cur = currentWeek(t, now, tz), out = [];
+export function allWeeks(template, weeks, now = Date.now(), tz, h) {
+  const t = withDefaults(template), cur = currentWeek(t, now, tz, h), out = [];
   for (let w = t.weekStart; w <= cur; w = add(w, 7)) out.push(cfgForWeek(w, t, weeks));
   return out;
 }
@@ -77,9 +97,9 @@ export const anomalies = (v, c) => c.tasks.filter((t) => (+((v || {})[t.id]) || 
   - قرار المشرف: approve أو reject للتصحيح المعلق، وset لأرقام يكتبها بنفسه في أي يوم.
 */
 export function dayInfo(d, logs, decision, c, now = Date.now()) {
-  const tz = c.tz, dl = dayDeadline(d, tz), today = ymdTZ(now, tz);
+  const tz = c.tz, dl = dayDeadline(d, tz, c.hour), today = ymdTZ(now, tz, c.hour);
   // بعد الاعتماد النهائي للأسبوع لا يُقبل أي تسجيل جديد، وبعد المهلة لا يُقبل حفظ جديد
-  const list = (logs || []).filter((e) => !c.finalAt || e.ts <= c.finalAt).sort((a, b) => a.ts - b.ts);
+  const list = (logs || []).filter((e) => !isStory(e) && (!c.finalAt || e.ts <= c.finalAt)).sort((a, b) => a.ts - b.ts);
   const saves = list.filter((e) => (e.kind || 'log') === 'log' && e.ts <= dl);
   const first = saves[0];
   const editUntil = first ? Math.min(first.ts + EDIT_MIN * 60e3, dl) : 0;
@@ -117,7 +137,7 @@ export function groupBy(logs, key) {
 
 // ملخص أسبوع متسابق واحد
 export function weekSummary(logs, decisions, c, now = Date.now()) {
-  const today = ymdTZ(now, c.tz), byDate = groupBy(logs, 'date');
+  const today = ymdTZ(now, c.tz, c.hour), byDate = groupBy((logs || []).filter((e) => !isStory(e)), 'date');
   const rows = weekDays(c).filter((d) => d <= today).map((d) => dayInfo(d, byDate[d], (decisions || {})[d], c, now));
   const r = { week: c.weekStart, rows, total: 0, lv: [0, 0, 0, 0], fines: 0, lateN: 0, belowN: 0, logged: 0, latePending: 0, fixPending: 0, best: null, pendingN: 0 };
   for (const x of rows) {
@@ -130,14 +150,34 @@ export function weekSummary(logs, decisions, c, now = Date.now()) {
     if (x.latePending || x.fixPending) r.pendingN++;
   }
   r.ended = now >= weekEnd(c.weekStart);
+  r.story = storyInfo(logs, decisions, c, now);
+  if (r.story) r.total += r.story.pts;
   return r;
 }
 
+/*
+  قصة الأسبوع: يسجّل المتسابق حفظها في أي يوم قبل نهاية الأسبوع، ويقرّها المشرف.
+  اعتماد المشرف +100، ورفضه −100، وإن انتهى الأسبوع ولم تُسجَّل فـ −100. ولا وسط بينهما.
+*/
+export function storyInfo(logs, decisions, c, now = Date.now()) {
+  const P = +c.story || 0;
+  if (!P) return null;
+  const end = weekEnd(c.weekStart), lim = c.finalAt ? Math.min(end, c.finalAt) : end;
+  const claim = (logs || []).filter((e) => isStory(e) && (e.ts || now) <= lim).sort((a, b) => (a.ts || now) - (b.ts || now))[0] || null;
+  const dec = ((decisions || {}).story) || null;
+  let state = 'none', pts = 0;
+  if (dec && dec.action === 'approve') { state = 'approved'; pts = P; }
+  else if (dec && dec.action === 'reject') { state = 'rejected'; pts = -P; }
+  else if (claim) state = 'claimed';
+  else if (now >= end) { state = 'missed'; pts = -P; }
+  return { P, claim, dec, state, pts, open: now < lim };
+}
+
 // سلسلة الأيام المتتالية المحتسبة التي بلغ فيها الحد الأدنى
-export function streak(logs, decisionsByWeek, template, weeks, now = Date.now(), tz) {
-  const today = ymdTZ(now, tz), byDate = groupBy(logs, 'date'), t = withDefaults(template);
+export function streak(logs, decisionsByWeek, template, weeks, now = Date.now(), tz, h) {
+  const today = ymdTZ(now, tz, h), byDate = groupBy(logs, 'date'), t = withDefaults(template);
   const ok = (day) => {
-    const ws = weekStartOf(day, t.weekStart), c = Object.assign(cfgForWeek(ws, t, weeks), { tz });
+    const ws = weekStartOf(day, t.weekStart), c = Object.assign(cfgForWeek(ws, t, weeks), { tz, hour: h });
     const x = dayInfo(day, byDate[day], ((decisionsByWeek || {})[ws] || {})[day], c, now);
     return x.logged && x.s.l >= 1;
   };

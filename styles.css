@@ -183,3 +183,6 @@ ol.rules{padding-inline-start:26px}ol.rules li{margin:6px 0;padding-inline-start
 .tk-h{align-items:center}.tk-h .tp{margin-inline-start:auto}
 .pin{flex:none;min-height:36px;width:40px;padding:0;border-radius:10px;background:var(--soft);color:var(--ink);font-size:16px;opacity:.55;filter:grayscale(1)}
 .pin.on{opacity:1;filter:none;background:#fcebd4;outline:2px solid var(--hold)}
+.gain{color:var(--teal);font-weight:700}
+.story{border-inline-start:6px solid var(--gold)}
+.story .state{font-weight:700;margin:6px 0}

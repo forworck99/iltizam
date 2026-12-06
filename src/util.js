@@ -15,8 +15,10 @@ const partsF = (tz) => (F['p' + tz] ||= new Intl.DateTimeFormat('en-US', { timeZ
 
 // «اليوم» في التحدي يبدأ الساعة 6 صباحًا وينتهي 6 صباح اليوم التالي
 export const DAY_HOUR = 6;
-export const dayStart = (s, tz = TZ) => tzStart(s, DAY_HOUR, tz);
-export const ymdTZ = (t = Date.now(), tz = TZ) => { const d = ymdF(tz).format(new Date(t)); return t < dayStart(d, tz) ? add(d, -1) : d; };
+// ساعة بداية اليوم تختلف من متسابق لآخر (h)، وافتراضها 6 صباحًا
+export const dayStart = (s, tz = TZ, h = DAY_HOUR) => tzStart(s, h ?? DAY_HOUR, tz);
+export const ymdTZ = (t = Date.now(), tz = TZ, h = DAY_HOUR) => { const d = ymdF(tz).format(new Date(t)); return t < dayStart(d, tz, h) ? add(d, -1) : d; };
+export const hourLabel = (h) => { h = +h || 0; return h === 0 ? '12 منتصف الليل' : h < 12 ? `${h} صباحًا` : h === 12 ? '12 ظهرًا' : `${h - 12} مساءً`; };
 
 export const parse = (s) => { const [a, b, c] = String(s).split('-').map(Number); return new Date(Date.UTC(a, b - 1, c)); };
 export const add = (s, n) => { const d = parse(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -41,7 +43,7 @@ export function tzStart(s, hour = 0, tz = TZ) {
   return t;
 }
 // مهلة تسجيل اليوم: 24 ساعة بعد نهايته
-export const deadline = (s, tz = TZ) => dayStart(add(s, 2), tz);
+export const deadline = (s, tz = TZ, h = DAY_HOUR) => dayStart(add(s, 2), tz, h);
 
 export const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return h ? `${h} س ${m % 60} د` : `${m} د`; };
 export const fmtClock = (t, tz = TZ) => new Intl.DateTimeFormat('ar', { timeZone: tz, numberingSystem: 'latn', hour: 'numeric', minute: '2-digit' }).format(new Date(t));

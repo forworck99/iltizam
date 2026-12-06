@@ -124,3 +124,46 @@ test('رهان الأسبوع الثابت 30000', async () => {
   assert.equal(cfgForWeek('2026-11-29', {}, { '2026-11-29': { bet: 30 } }).bet, 30000);
   assert.equal(cfgForWeek('2026-12-06', {}, {}).bet, 10000);
 });
+
+test('الخطة 5: ست مهام وقصة من أسبوع 6/12', () => {
+  const c = cfgForWeek('2026-12-06', C, { '2026-12-06': { tasks: C.tasks } });
+  assert.equal(c.plan, 5);
+  assert.equal(c.story, 100);
+  assert.deepEqual(c.tasks.map((t) => t.id), ['dh', 'sb', 'rd', 'qi', 'sp', 'en']);
+  const sp = c.tasks.find((t) => t.id === 'sp');
+  assert.deepEqual([sp.min, sp.mid, sp.full, sp.pts], [3, 6, 11, 2]);
+  // الأسبوع السابق لا يتغير
+  const old = cfgForWeek('2026-11-29', C, { '2026-11-29': { tasks: C.tasks } });
+  assert.equal(old.tasks.length, 4); assert.ok(!old.story);
+  // الكامل كله: 20+30+40+16+22+30 = 158 ومكافأة 30
+  const s = score({ dh: 20, sb: 30, rd: 40, qi: 8, sp: 11, en: 30 }, c);
+  assert.equal(s.pts, 158); assert.equal(s.l, 3);
+  assert.equal(score({ dh: 5, sb: 5, rd: 4, qi: 1, sp: 3, en: 5 }, c).l, 1);
+  assert.equal(score({ dh: 10, sb: 15, rd: 20, qi: 4, sp: 6, en: 15 }, c).l, 2);
+});
+
+test('بداية اليوم 12 منتصف الليل لمتسابق و6 صباحًا لآخر', () => {
+  const t = pst('2026-12-07', 3); // 3 فجرًا بتوقيت سياتل
+  assert.equal(ymdTZ(t, 'America/Los_Angeles', 0), '2026-12-07');
+  assert.equal(ymdTZ(t, 'America/Los_Angeles', 6), '2026-12-06');
+  const c = Object.assign(cfgForWeek('2026-12-06', C, {}), { tz: 'America/Los_Angeles', hour: 0 });
+  assert.equal(dayInfo('2026-12-06', [], null, c, t).deadline, pst('2026-12-08', 0));
+});
+
+test('القصة: اعتماد +100، رفض −100، وعدم التسجيل −100', () => {
+  const c = Object.assign(cfgForWeek('2026-12-06', C, {}), { tz: 'America/Los_Angeles', hour: 6 });
+  const claim = log('2026-12-08', { story: 1 }, pst('2026-12-08', 10), 'log', '#story');
+  const mid = pst('2026-12-09', 12), after = weekEnd('2026-12-06') + 60e3;
+  let r = weekSummary([claim], {}, c, mid);
+  assert.equal(r.story.state, 'claimed'); assert.equal(r.story.pts, 0);
+  // تسجيل القصة لا يُحسب يومًا
+  assert.equal(r.rows.find((x) => x.d === '2026-12-08').logged, false);
+  assert.equal(weekSummary([claim], { story: { action: 'approve' } }, c, after).story.pts, 100);
+  assert.equal(weekSummary([claim], { story: { action: 'reject' } }, c, after).story.pts, -100);
+  assert.equal(weekSummary([], {}, c, mid).story.state, 'none');
+  const miss = weekSummary([], {}, c, after);
+  assert.equal(miss.story.state, 'missed'); assert.equal(miss.story.pts, -100);
+  // تسجيل بعد نهاية الأسبوع لا يُقبل
+  const lateClaim = log('2026-12-12', { story: 1 }, after + 1000, 'log', '#story');
+  assert.equal(weekSummary([lateClaim], {}, c, after + 2000).story.state, 'missed');
+});

@@ -117,22 +117,34 @@ export function weekResults(ps, c) {
   // الأيام التي لم تُسجَّل في نتائج أولية: قيد الانتظار
   const waiting = (p) => fin ? [] : p.r.rows.filter((x) => !x.logged && !x.dec && !x.closed).map((x) => x.d);
   const anyWait = !fin && sorted.some((p) => waiting(p).length);
-  return `${fin ? '' : '<p class="prelim">📋 نتائج أولية، وتصير نهائية بعد اعتماد المشرف</p>'}${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th><th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
-    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td><td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
+  return `${fin ? '' : '<p class="prelim">📋 نتائج أولية، وتصير نهائية بعد اعتماد المشرف</p>'}${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th>${c.story ? '<th class="num">القصة</th>' : ''}<th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
+    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td>${c.story ? `<td class="num">${storyCell(p.r.story)}</td>` : ''}<td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
     ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return !fin && x && !x.logged && !x.dec && !x.closed ? `<span class="wait" title="${esc(dn(d))}: قيد الانتظار">⏳</span>` : `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div>${waiting(p).length ? `<p class="note">⏳ قيد الانتظار: ${waiting(p).map((d) => esc(dn(d))).join('، ')}</p>` : ''}</div>`).join('')}
     ${anyWait ? '<p class="note">الأيام التي ما زالت في مهلتها قيد الانتظار حتى تُسجَّل أو تنتهي مهلتها.</p>' : ''}
     <p class="note">${tie ? 'تعادل في النقاط. ' : ''}مجموع الرهان والغرامات: ${N(ps.reduce((a, p) => a + (+c.bet || 0) + p.r.fines, 0))}</p>`;
 }
+// حالة القصة بكلمة قصيرة
+export const STORY_TXT = { none: 'لم تُسجَّل بعد', claimed: 'قيد الانتظار', approved: 'اعتُمدت', rejected: 'رُفضت', missed: 'لم تُحفظ' };
+export function storyCell(s) {
+  if (!s) return '–';
+  if (s.state === 'claimed' || s.state === 'none') return `<span class="wait" title="${esc(STORY_TXT[s.state])}">⏳</span>`;
+  return `<span class="${s.pts > 0 ? 'gain' : 'fine'}">${s.pts > 0 ? '+' : '−'}${N(Math.abs(s.pts))}</span>`;
+}
 const weekDaysOf = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
 
 export function rulesCard(c) {
-  return `<table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}</tbody></table>
+  const v5 = +c.plan >= 5;
+  return `<table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}${c.story ? `<tr><td>حفظ قصة<br><span class="note">مرة في الأسبوع</span></td><td class="num" colspan="3">${N(c.story)} نقطة، أو خصم ${N(c.story)}</td></tr>` : ''}</tbody></table>
   <ol class="rules">
     <li>مكافأة المتوسط ${N(c.bonusMid)} نقطة، ومكافأة الكامل ${N(c.bonusFull)} نقطة، إذا بلغت كل المهام المستوى نفسه.</li>
     <li>أقصى ما يُحسب لكل مهمة هو حدها الكامل، وما زاد عليه لا يُحسب.</li>
-    <li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي، بتوقيت بلد كل متسابق.</li>
+    ${v5 ? '<li>يبدأ يوم سيدا الساعة 12 منتصف الليل، ويبدأ يوم نونو الساعة 6 صباحًا، كلٌّ بتوقيت بلده، ومدة اليوم 24 ساعة.</li>' : '<li>اليوم يبدأ الساعة 6 صباحًا وينتهي الساعة 6 صباح اليوم التالي، بتوقيت بلد كل متسابق.</li>'}
     <li>لا قضاء أبدًا: عمل كل يوم مستقل تمامًا عن غيره.</li>
     <li>القيام يكون بين صلاة العشاء وصلاة الفجر فقط.</li>
+    ${v5 ? `<li>القيام بحزب مرتب: من بدأ من أول البقرة يصلي كل يوم بالحزب الذي يلي حزب أمسه، وكذلك من بدأ من آخر القرآن.</li>
+    <li>تُقرأ البقرة بصوت مسموع، ولا تُحسب القراءة بلا صوت.</li>` : ''}
+    ${c.story ? `<li>حفظ قصة واحدة في الأسبوع: يسجّل المتسابق حفظها في أي يوم شاء من الأسبوع، ويعتمدها المشرف عند نهاية الأسبوع.</li>
+    <li>إن اعتمد المشرف القصة أُضيفت ${N(c.story)} نقطة، وإن رفضها أو لم تُحفظ خُصمت ${N(c.story)} نقطة، ولا وسط بينهما. ولا تدخل القصة في مكافأة المستوى.</li>` : ''}
     <li>من منعه عذر من الصلاة، يقرأ ورد القيام قراءةً، ويُحسب له كاملًا.</li>
     <li>بعد الحفظ تُجمَّد نتائج اليوم، ولا تُعدَّل إلا بالضغط على زر التعديل وتأكيده. والتعديل الحر متاح ${N(30)} دقيقة من أول حفظ.</li>
     <li>بعدها تصحيح واحد فقط: إن نقصت النقاط اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف، ويجب ذكر السبب.</li>
