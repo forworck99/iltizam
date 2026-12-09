@@ -1,5 +1,5 @@
 // Service Worker: يحفظ واجهة التطبيق للعمل دون إنترنت. رقم الإصدار يحدّثه build.mjs تلقائيًا
-const VERSION = '376dba9a83';
+const VERSION = 'f7c370aacf';
 const CACHE = 'iltizam-' + VERSION;
 const SHELL = ["./","index.html","styles.css","firebase-config.js","manifest.webmanifest","icons/icon-192.png","icons/icon-512.png","icons/apple-touch-icon.png","app.js","chunks/admin-XNZDTS2D.js","chunks/chunk-YJYVNFJU.js","chunks/player-OX2NW6S5.js"];
 

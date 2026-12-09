@@ -148,7 +148,7 @@ textarea:focus{outline:3px solid var(--gold);outline-offset:1px}
 .daypick .sel{outline:3px solid var(--ink);outline-offset:1px}
 .wnav b{flex:1;text-align:center}
 .mini{margin-top:10px}.strip.sm{grid-template-columns:repeat(7,minmax(0,1fr));margin:4px 0}
-.strip.sm span{border-radius:8px;padding:4px 2px;text-align:center;font-size:12px;background:var(--soft)}
+.strip.sm>span{border-radius:8px;padding:4px 2px;text-align:center;font-size:12px;background:var(--soft)}
 .strip.sm .l3{background:var(--gold);color:#fff}.strip.sm .l2{background:var(--teal);color:#fff}.strip.sm .l1{background:#cfe0dc;color:#152423}.strip.sm .miss{background:var(--red);color:#fff}
 .qitem{border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
 .decide{margin-top:10px}.edit-dec{border:2px solid var(--teal);border-radius:12px;padding:10px;margin-top:10px}
@@ -186,3 +186,4 @@ ol.rules{padding-inline-start:26px}ol.rules li{margin:6px 0;padding-inline-start
 .gain{color:var(--teal);font-weight:700}
 .story{border-inline-start:6px solid var(--gold)}
 .story .state{font-weight:700;margin:6px 0}
+.strip .n{background:none;padding:0;color:inherit}
