@@ -29,8 +29,8 @@ export const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 // بداية الأسبوع الذي يقع فيه يوم معيّن، انطلاقًا من أول أسبوع في التحدي
 // عند كل تاريخ هنا يبدأ أسبوع جديد، ويُقصَر الأسبوع الذي قبله (6/12 أحد ← 19/12 سبت)
 export const WEEK_CUTS = ['2026-12-19'];
-// أيام محذوفة من التحدي: لا تُسجَّل ولا غرامة عليها (الجمعة 18/12)
-export const SKIP_DAYS = ['2026-12-18'];
+// أيام محذوفة من التحدي: لا تُسجَّل ولا غرامة عليها (الخميس 17/12 والجمعة 18/12)
+export const SKIP_DAYS = ['2026-12-17', '2026-12-18'];
 export const isSkip = (d) => SKIP_DAYS.includes(d);
 export const weekStartOf = (d, anchor) => {
   while (isSkip(d)) d = add(d, 1);
