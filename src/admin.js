@@ -1,7 +1,7 @@
 // لوحة تحكم المشرف: ترى كل شيء، وتقرّ المعلقات، وتعدّل أي يوم، وتضبط التحدي كل أسبوع
-import { esc, N, add, dm, dn, weekStartOf, TZ, ZONES, zoneName, hourLabel, DAY_HOUR } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV, V5, needsV5 } from './stats.js';
-import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, storyCell } from './ui.js';
+import { esc, N, add, dm, dn, weekStartOf, TZ, ZONES, zoneName, hourLabel, DAY_HOUR, nextWeek } from './util.js';
+import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV, needsPlan } from './stats.js';
+import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, storyCell, EXAM_TXT, examCell } from './ui.js';
 import RULES from '../firestore.rules';
 
 export function startAdmin(store, user, main, tabsEl, projectId) {
@@ -32,9 +32,10 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     try {
       let t = T();
       // الخطة 5: تُحفظ في القالب وفي كل أسبوع منها لم يُحفظ بعد
-      if (needsV5(currentWeek(t), t)) { t = Object.assign(JSON.parse(JSON.stringify(t)), JSON.parse(JSON.stringify(V5))); await store.saveConfig(t); }
+      const tp = needsPlan(currentWeek(t), t);
+      if (tp) { t = Object.assign(JSON.parse(JSON.stringify(t)), JSON.parse(JSON.stringify(tp))); await store.saveConfig(t); }
       else if (!st.cfgExists) await store.saveConfig(JSON.parse(JSON.stringify(t)));
-      for (const w of allWeeks(t, st.weeks)) if (st.weeks[w.weekStart] && needsV5(w.weekStart, st.weeks[w.weekStart]) && !st.weeks[w.weekStart].finalAt) await store.saveWeek(w.weekStart, JSON.parse(JSON.stringify(V5)));
+      for (const w of allWeeks(t, st.weeks)) { const wp = st.weeks[w.weekStart] && !st.weeks[w.weekStart].finalAt && needsPlan(w.weekStart, st.weeks[w.weekStart]); if (wp) await store.saveWeek(w.weekStart, JSON.parse(JSON.stringify(wp))); }
       for (const w of allWeeks(t, st.weeks)) if (!st.weeks[w.weekStart]) await store.saveWeek(w.weekStart, pick(t));
       await migrate();
     } catch (e) { console.warn(e); }
@@ -70,6 +71,17 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     return out;
   }
   // قرار المشرف في قصة الأسبوع: اعتماد +100 أو رفض −100
+  // امتحان آخر الأسبوع: ناجح، أو راسب يُخصم منه
+  function examPendings() {
+    const out = [];
+    for (const w of allWeeks(T(), st.weeks)) if (!w.finalAt && Date.now() >= weekEnd(w.weekStart)) for (const p of players(w.weekStart)) if (p.r.exam && p.r.exam.state === 'pending') out.push({ ws: w.weekStart, p });
+    return out;
+  }
+  function examHtml(ws, p, c) {
+    const s = p.r.exam; if (!s) return '';
+    const btns = c.finalAt ? '' : `<div class="row decide"><button data-act="approve" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="exam">ناجح</button><button class="ghost" data-act="reject" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="exam">راسب −${N(s.P)}</button>${s.dec ? `<button class="ghost" data-act="clear" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="exam">إلغاء القرار</button>` : ''}</div>`;
+    return `<div class="qitem"><div class="row between"><b>📝 ${esc(p.name)}</b><span>${examCell(s)} <span class="note">${esc(EXAM_TXT[s.state])}</span></span></div>${btns}</div>`;
+  }
   function storyHtml(ws, p, c) {
     const s = p.r.story; if (!s) return '';
     const btns = c.finalAt ? '' : `<div class="row decide"><button data-act="approve" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="story">اعتماد +${N(s.P)}</button><button class="ghost" data-act="reject" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="story">رفض −${N(s.P)}</button>${s.dec ? `<button class="ghost" data-act="clear" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="story">إلغاء القرار</button>` : ''}</div>`;
@@ -78,7 +90,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   }
 
   function renderTabs() {
-    const n = st.loaded >= NEED ? pendings().length + storyPendings().length : 0;
+    const n = st.loaded >= NEED ? pendings().length + storyPendings().length + examPendings().length : 0;
     const TABS = [['panel', 'لوحة التحكم'], ['queue', `المعلقات${n ? ` (${n})` : ''}`], ['set', 'الإعدادات'], ['people', 'المتسابقون'], ['setup', 'الإعداد']];
     tabsEl.hidden = false;
     tabsEl.innerHTML = TABS.map(([k, l]) => `<button class="${st.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
@@ -159,9 +171,10 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
         ${detail}` : '<p class="note">لم يسجّل أحد بعد. أرسل رابط التطبيق للمتسابقَين ليُنشئا حسابيهما.</p>'}
     </section>
     ${c.story && ps.length ? `<section class="card story"><h2>📖 قصة الأسبوع</h2>${ps.map((p) => storyHtml(ws, p, c)).join('')}<p class="note">اعتمادك يضيف ${N(c.story)} نقطة، ورفضك يخصم ${N(c.story)}. ومن لم يسجّلها حتى نهاية الأسبوع يُخصم منه ${N(c.story)}.</p></section>` : ''}
+    ${c.exam && ps.length ? `<section class="card story"><h2>📝 امتحان الأسبوع</h2>${ps.map((p) => examHtml(ws, p, c)).join('')}<p class="note">في الأحزاب الستة المحفوظة. الراسب يُخصم منه ${N(c.exam)} نقطة، ولا شيء للناجح.</p></section>` : ''}
     <section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : ended ? '<span class="pill l2">ظاهرة للجميع</span>' : '<span class="pill">تظهر عند نهاية الأسبوع</span>'}</h2>
       ${weekResults(ps, c)}
-      ${ended ? (c.finalAt ? '<p class="note">🔒 اعتُمدت النتائج النهائية: أُغلق هذا الأسبوع نهائيًا، فلا تسجيل ولا تعديل.</p>' : `<p class="note">قبل الاعتماد النهائي يستطيع المتسابق تسجيل الأيام التي فاتته متأخرًا.${pendings().some((k) => k.ws === ws) ? ' ⚠ في هذا الأسبوع معلقات لم تقرّها بعد.' : ''}${storyPendings().some((k) => k.ws === ws) ? ' ⚠ قصة لم تقرّها بعد.' : ''}</p>`) : ''}
+      ${ended ? (c.finalAt ? '<p class="note">🔒 اعتُمدت النتائج النهائية: أُغلق هذا الأسبوع نهائيًا، فلا تسجيل ولا تعديل.</p>' : `<p class="note">قبل الاعتماد النهائي يستطيع المتسابق تسجيل الأيام التي فاتته متأخرًا.${pendings().some((k) => k.ws === ws) ? ' ⚠ في هذا الأسبوع معلقات لم تقرّها بعد.' : ''}${storyPendings().some((k) => k.ws === ws) ? ' ⚠ قصة لم تقرّها بعد.' : ''}${examPendings().some((k) => k.ws === ws) ? ' ⚠ امتحان لم تقرّه بعد.' : ''}</p>`) : ''}
       <div class="row mt">${ended && !c.finalAt ? '<button id="fin">اعتماد النتائج النهائية</button>' : ''}<button class="ghost" id="csv" ${ps.length ? '' : 'disabled'}>تصدير CSV</button></div></section>`;
 
     main.insertAdjacentHTML('beforeend', board());
@@ -187,8 +200,8 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
 
   // ── المعلقات ──
   function renderQueue() {
-    const list = pendings(), stories = storyPendings();
-    main.innerHTML = `<section class="card hero"><h2>بانتظار قرارك</h2>${stories.map(({ ws, p }) => storyHtml(ws, p, cfgOf(ws))).join('')}${list.length || stories.length ? list.map(({ ws, p, x }) => `<div class="qitem">
+    const list = pendings(), stories = storyPendings(), exams = examPendings();
+    main.innerHTML = `<section class="card hero"><h2>بانتظار قرارك</h2>${exams.map(({ ws, p }) => examHtml(ws, p, cfgOf(ws))).join('')}${stories.map(({ ws, p }) => storyHtml(ws, p, cfgOf(ws))).join('')}${list.length || stories.length || exams.length ? list.map(({ ws, p, x }) => `<div class="qitem">
       <div class="row between"><b>${esc(p.name)} · ${dayLabel(x.d)}</b>${levelPill(x)}</div>
       <p>${dayBadges(x)}</p>
       ${x.fix && x.fix.note ? `<p class="quote">«${esc(x.fix.note)}»</p>` : ''}
@@ -211,7 +224,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
 
   // ── الإعدادات ──
   function renderSettings() {
-    const t = T(), cur = currentWeek(t), next = add(cur, 7);
+    const t = T(), cur = currentWeek(t), next = nextWeek(cur);
     if (!st.editWeek) st.editWeek = cur;
     if (!st.edit) st.edit = JSON.parse(JSON.stringify(pick(cfgOf(st.editWeek))));
     const c = st.edit;
@@ -220,7 +233,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
       <div class="seg"><button class="${st.editWeek === cur ? 'on' : ''}" data-ew="${cur}">هذا الأسبوع<br><small>${weekLabel(cur)}</small></button><button class="${st.editWeek === next ? 'on' : ''}" data-ew="${next}">الأسبوع القادم<br><small>${weekLabel(next)}</small></button></div>
       ${st.editWeek === cur ? '<p class="warn">⚠ تعديل هذا الأسبوع يعيد حساب أيامه التي مضت.</p>' : '<p class="note">يبدأ العمل بها من الأسبوع القادم، ولا تمسّ الأسبوع الحالي.</p>'}
       <label for="s_title">اسم التحدي</label><input id="s_title" data-k="title" data-t="text" value="${esc(c.title)}">
-      <div class="grid3">${f('bonusMid', 'مكافأة المتوسط')}${f('bonusFull', 'مكافأة الكامل')}${f('bet', 'الرهان لكل واحد')}${f('penMin', 'غرامة الأدنى')}${f('penLate', 'غرامة التأخر')}${f('story', 'نقاط القصة')}</div>
+      <div class="grid3">${f('bonusMid', 'مكافأة المتوسط')}${f('bonusFull', 'مكافأة الكامل')}${f('bet', 'الرهان لكل واحد')}${f('penMin', 'غرامة الأدنى')}${f('penLate', 'غرامة التأخر')}${f('story', 'نقاط القصة')}${f('exam', 'خصم الراسب')}</div>
       <h2 class="mt">المهام</h2>
       ${c.tasks.map((tk, i) => `<div class="tasked"><div class="row"><input data-i="${i}" data-f="name" value="${esc(tk.name)}" aria-label="اسم المهمة" class="grow">
         <select data-i="${i}" data-f="unit" aria-label="الوحدة" class="unit">${['دقيقة', 'ثمن', 'صفحة', 'مرة', 'ركعة'].map((u) => `<option ${u === tk.unit ? 'selected' : ''}>${u}</option>`).join('')}</select>

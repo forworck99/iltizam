@@ -167,3 +167,31 @@ test('القصة: اعتماد +100، رفض −100، وعدم التسجيل �
   const lateClaim = log('2026-12-12', { story: 1 }, after + 1000, 'log', '#story');
   assert.equal(weekSummary([lateClaim], {}, c, after + 2000).story.state, 'missed');
 });
+
+test('أسبوع قصير ينتهي الجمعة 18/12، والجديد يبدأ السبت 19/12', async () => {
+  const { weekStartOf, weekLen, nextWeek } = await import('../src/util.js');
+  const { weekDays, resultsAt } = await import('../src/stats.js');
+  assert.equal(weekStartOf('2026-12-18', '2026-11-29'), '2026-12-13');
+  assert.equal(weekStartOf('2026-12-19', '2026-11-29'), '2026-12-19');
+  assert.equal(weekStartOf('2026-12-25', '2026-11-29'), '2026-12-19');
+  assert.equal(weekStartOf('2026-12-26', '2026-11-29'), '2026-12-26');
+  assert.equal(weekStartOf('2026-12-10', '2026-11-29'), '2026-12-06');
+  assert.equal(weekLen('2026-12-13'), 6); assert.equal(weekLen('2026-12-19'), 7);
+  assert.equal(nextWeek('2026-12-13'), '2026-12-19');
+  assert.equal(weekDays({ weekStart: '2026-12-13' }).at(-1), '2026-12-18');
+  assert.equal(weekEnd('2026-12-13'), pst('2026-12-19', 6));
+  assert.ok(resultsAt('2026-12-13') >= weekEnd('2026-12-13'));
+  assert.deepEqual(allWeeks(C, {}, pst('2026-12-27', 12)).map((w) => w.weekStart), ['2026-11-29', '2026-12-06', '2026-12-13', '2026-12-19', '2026-12-26']);
+});
+
+test('الخطة 6: ثماني مهام وامتحان بلا قصة', () => {
+  const c = cfgForWeek('2026-12-19', C, { '2026-12-19': { tasks: C.tasks, plan: 5 } });
+  assert.equal(c.plan, 6); assert.equal(c.story, 0); assert.equal(c.exam, 100);
+  assert.equal(c.tasks.length, 8);
+  assert.equal(cfgForWeek('2026-12-13', C, { '2026-12-13': { plan: 5, tasks: C.tasks } }).plan, 5);
+  const cc = Object.assign({}, c, { tz: 'America/Los_Angeles', hour: 6 });
+  assert.equal(weekSummary([], {}, cc, pst('2026-12-20', 12)).exam.state, 'pending');
+  assert.equal(weekSummary([], { exam: { action: 'reject' } }, cc, pst('2026-12-20', 12)).exam.pts, -100);
+  assert.equal(weekSummary([], { exam: { action: 'approve' } }, cc, pst('2026-12-20', 12)).exam.pts, 0);
+  assert.equal(weekSummary([], {}, cc, pst('2026-12-20', 12)).story, null);
+});

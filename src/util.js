@@ -27,7 +27,16 @@ export const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأ
 export const dn = (s) => DAYS[parse(s).getUTCDay()];
 export const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 // بداية الأسبوع الذي يقع فيه يوم معيّن، انطلاقًا من أول أسبوع في التحدي
-export const weekStartOf = (d, anchor) => (d < anchor ? anchor : add(anchor, Math.floor(daysBetween(anchor, d) / 7) * 7));
+// عند كل تاريخ هنا يبدأ أسبوع جديد، ويُقصَر الأسبوع الذي قبله (6/12 أحد ← 19/12 سبت)
+export const WEEK_CUTS = ['2026-12-19'];
+export const weekStartOf = (d, anchor) => {
+  let a = anchor;
+  for (const c of WEEK_CUTS) if (c > a && d >= c) a = c;
+  return d < a ? a : add(a, Math.floor(daysBetween(a, d) / 7) * 7);
+};
+export const weekLen = (ws) => { for (const c of WEEK_CUTS) if (c > ws && c < add(ws, 7)) return daysBetween(ws, c); return 7; };
+export const weekLast = (ws) => add(ws, weekLen(ws) - 1);
+export const nextWeek = (ws) => add(ws, weekLen(ws));
 
 function tzOffset(t, tz = TZ) {
   const p = partsF(tz).formatToParts(new Date(t));

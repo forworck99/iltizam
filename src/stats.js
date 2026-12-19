@@ -1,5 +1,5 @@
 // كل الحسابات تُستخرج من سجل التسجيلات وقرارات المشرف، ولا يُخزَّن عدّاد جاهز
-import { add, dayStart, ymdTZ, weekStartOf } from './util.js';
+import { add, dayStart, ymdTZ, weekStartOf, weekLen, nextWeek } from './util.js';
 
 export const LV = ['دون الأدنى', 'الأدنى', 'المتوسط', 'الكامل'];
 export const EDIT_MIN = 30; // دقائق التعديل الحر بعد أول حفظ
@@ -18,7 +18,7 @@ export const DEFAULT_CONFIG = {
     { id: 'rd', name: 'قراءة البقرة', unit: 'ثمن', min: 4, mid: 20, full: 40, per: 1, pts: 1 },
   ],
 };
-export const WEEK_KEYS = ['title', 'bet', 'penMin', 'penLate', 'bonusMid', 'bonusFull', 'tasks', 'story', 'plan'];
+export const WEEK_KEYS = ['title', 'bet', 'penMin', 'penLate', 'bonusMid', 'bonusFull', 'tasks', 'story', 'exam', 'plan'];
 
 // الخطة 5 (من أسبوع 6/12/2026): ست مهام يومية، وقصة تُحفظ مرة في الأسبوع
 export const V5_FROM = '2026-12-06';
@@ -30,9 +30,26 @@ export const V5_TASKS = [
   { id: 'sp', name: 'الرياضة', unit: 'دقيقة', min: 3, mid: 6, full: 11, per: 1, pts: 2 },
   { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 5, mid: 15, full: 30, per: 1, pts: 1 },
 ];
-export const V5 = { tasks: V5_TASKS, story: 100, plan: 5 };
-// يُقبل حتى لو لم يفتح المشرف لوحته بعد
-export const needsV5 = (ws, o) => add(ws, 7) > V5_FROM && (+((o || {}).plan) || 0) < 5;
+export const V5 = { tasks: V5_TASKS, story: 100, exam: 0, plan: 5 };
+
+// الخطة 6 (من السبت 19/12/2026): ثماني مهام يومية، وامتحان آخر الأسبوع، بلا قصة
+export const V6_FROM = '2026-12-19';
+export const V6_TASKS = [
+  { id: 'dh', name: 'الذكر', unit: 'دقيقة', min: 5, mid: 10, full: 20, per: 1, pts: 1 },
+  { id: 'sb', name: 'الصلاة الإبراهيمية', unit: 'دقيقة', min: 5, mid: 10, full: 20, per: 1, pts: 1 },
+  { id: 'qi', name: 'القيام مع الحفظ', unit: 'ثمن', min: 1, mid: 4, full: 8, per: 1, pts: 5 },
+  { id: 'du', name: 'الدعاء', unit: 'دقيقة', min: 1, mid: 3, full: 5, per: 1, pts: 1 },
+  { id: 'en', name: 'الإنجليزية', unit: 'دقيقة', min: 5, mid: 15, full: 30, per: 1, pts: 1 },
+  { id: 'sp', name: 'الرياضة', unit: 'دقيقة', min: 3, mid: 8, full: 15, per: 1, pts: 1 },
+  { id: 'or', name: 'ترتيب الغرفة', unit: 'دقيقة', min: 3, mid: 5, full: 10, per: 1, pts: 1 },
+  { id: 'pl', name: 'التخطيط ومراجعة الأخطاء', unit: 'دقيقة', min: 5, mid: 8, full: 15, per: 1, pts: 1 },
+];
+export const V6 = { tasks: V6_TASKS, story: 0, exam: 100, plan: 6 };
+export const PLANS = [[V5_FROM, V5], [V6_FROM, V6]];
+// الخطة التي يجب أن يكون عليها الأسبوع، إن لم يكن عليها بعد (تُفرض حتى لو لم يفتح المشرف لوحته)
+export const planFor = (ws) => { let p = null; for (const [d, o] of PLANS) if (ws >= d) p = o; return p; };
+export const needsPlan = (ws, o) => { const p = planFor(ws); return p && (+((o || {}).plan) || 0) < p.plan ? p : null; };
+export const needsV5 = (ws, o) => !!needsPlan(ws, o);
 
 // تسجيل «حفظتُ القصة»: سجل مستقل لا يدخل في حساب الأيام
 export const STORY_NOTE = '#story';
@@ -52,7 +69,8 @@ export function cfgForWeek(ws, template, weeks) {
   const w = (weeks || {})[ws];
   const c = Object.assign({}, t, w ? pick(w) : {}, { weekStart: ws, anchor: t.weekStart, finalAt: (w && w.finalAt) || null });
   if (!Array.isArray(c.tasks) || !c.tasks.length) c.tasks = t.tasks;
-  if (needsV5(ws, c)) Object.assign(c, JSON.parse(JSON.stringify(V5)));
+  const np = needsPlan(ws, c);
+  if (np) Object.assign(c, JSON.parse(JSON.stringify(np)));
   for (const [d, bet] of BET_FIXED) if (ws <= d && add(ws, 7) > d) c.bet = bet;
   return c;
 }
@@ -61,14 +79,16 @@ export function cfgForWeek(ws, template, weeks) {
 export const BET_FIXED = [['2026-12-02', 30000]];
 
 export const currentWeek = (template, now = Date.now(), tz, h) => weekStartOf(ymdTZ(now, tz, h), withDefaults(template).weekStart);
-export const weekDays = (c) => [...Array(7)].map((_, i) => add(c.weekStart, i));
-export const weekEnd = (ws) => dayStart(add(ws, 7)); // الساعة 6 صباح اليوم الثامن بتوقيت المشرف
+export const weekDays = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i));
+export const weekEnd = (ws) => dayStart(nextWeek(ws)); // الساعة 6 صباح اليوم التالي لآخر يوم، بتوقيت المشرف
+// متى يستطيع كل متسابق قراءة سجلات الآخر (قواعد Firestore تفتحها بعد 7 أيام و14 ساعة بتوقيت UTC)
+export const resultsAt = (ws) => Math.max(weekEnd(ws), Date.parse(ws + 'T14:00:00Z') + 7 * 864e5);
 // المهلة: 24 ساعة بعد نهاية اليوم بتوقيت المتسابق، ومنها آخر يوم في الأسبوع
 export const dayDeadline = (d, tz, h) => dayStart(add(d, 2), tz, h);
 
 export function allWeeks(template, weeks, now = Date.now(), tz, h) {
   const t = withDefaults(template), cur = currentWeek(t, now, tz, h), out = [];
-  for (let w = t.weekStart; w <= cur; w = add(w, 7)) out.push(cfgForWeek(w, t, weeks));
+  for (let w = t.weekStart; w <= cur; w = nextWeek(w)) out.push(cfgForWeek(w, t, weeks));
   return out;
 }
 
@@ -152,6 +172,8 @@ export function weekSummary(logs, decisions, c, now = Date.now()) {
   r.ended = now >= weekEnd(c.weekStart);
   r.story = storyInfo(logs, decisions, c, now);
   if (r.story) r.total += r.story.pts;
+  r.exam = examInfo(decisions, c);
+  if (r.exam) r.total += r.exam.pts;
   return r;
 }
 
@@ -159,6 +181,15 @@ export function weekSummary(logs, decisions, c, now = Date.now()) {
   قصة الأسبوع: يسجّل المتسابق حفظها في أي يوم قبل نهاية الأسبوع، ويقرّها المشرف.
   اعتماد المشرف +100، ورفضه −100، وإن انتهى الأسبوع ولم تُسجَّل فـ −100. ولا وسط بينهما.
 */
+// امتحان آخر الأسبوع: يقرّه المشرف، والراسب يُخصم منه (لا شيء للناجح)
+export function examInfo(decisions, c) {
+  const P = +c.exam || 0;
+  if (!P) return null;
+  const dec = ((decisions || {}).exam) || null;
+  const state = dec && dec.action === 'approve' ? 'passed' : dec && dec.action === 'reject' ? 'failed' : 'pending';
+  return { P, dec, state, pts: state === 'failed' ? -P : 0 };
+}
+
 export function storyInfo(logs, decisions, c, now = Date.now()) {
   const P = +c.story || 0;
   if (!P) return null;
