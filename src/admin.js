@@ -1,6 +1,6 @@
 // لوحة تحكم المشرف: ترى كل شيء، وتقرّ المعلقات، وتعدّل أي يوم، وتضبط التحدي كل أسبوع
 import { esc, N, add, dm, dn, weekStartOf, TZ, ZONES, zoneName, hourLabel, DAY_HOUR, nextWeek } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV, needsPlan } from './stats.js';
+import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV, needsPlan, V6_FROM } from './stats.js';
 import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, storyCell, EXAM_TXT, examCell } from './ui.js';
 import RULES from '../firestore.rules';
 
@@ -22,8 +22,9 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   const T = () => withDefaults(st.cfg);
   const cfgOf = (ws) => cfgForWeek(ws, st.cfg, st.weeks);
   const nameOf = (uid) => { const u = st.users.find((k) => k.id === uid); return (u && (u.name || u.email)) || 'متسابق'; };
-  const tzOf = (uid) => ((T().zones || {})[uid]) || TZ;
-  const hourOf = (uid) => { const h = (T().starts || {})[uid]; return h !== undefined && h !== null && h !== '' ? +h : /سيد/.test(nameOf(uid)) ? 0 : DAY_HOUR; };
+  const isNew = (ws) => !ws || ws >= V6_FROM;
+  const tzOf = (uid, ws) => ((T().zones || {})[uid]) || (isNew(ws) && /نونو|nono/i.test(nameOf(uid)) ? 'Africa/Nouakchott' : TZ);
+  const hourOf = (uid, ws) => { const ok = (h) => h !== undefined && h !== null && h !== ''; if (isNew(ws)) { const h = (T().hours || {})[uid]; return ok(h) ? +h : 0; } const h = (T().starts || {})[uid]; return ok(h) ? +h : /سيد/.test(nameOf(uid)) ? 0 : DAY_HOUR; };
   const isPlayer = (u) => (u.email || '').toLowerCase() !== (user.email || '').toLowerCase();
 
   // يحفظ إعدادات كل أسبوع مضى أو جارٍ، حتى لا يغيّر تعديلٌ لاحق نتائجه
@@ -55,7 +56,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   function players(ws) {
     const c = cfgOf(ws), logs = st.logs.filter((l) => l.ws === ws), by = groupBy(logs, 'uid');
     const ids = new Set([...st.users.filter(isPlayer).map((u) => u.id), ...Object.keys(by)]);
-    return [...ids].map((id) => ({ id, name: nameOf(id), tz: tzOf(id), hour: hourOf(id), r: weekSummary(by[id] || [], ((st.decs[ws] || {})[id]) || {}, Object.assign({}, c, { tz: tzOf(id), hour: hourOf(id) })) }));
+    return [...ids].map((id) => ({ id, name: nameOf(id), tz: tzOf(id, ws), hour: hourOf(id, ws), r: weekSummary(by[id] || [], ((st.decs[ws] || {})[id]) || {}, Object.assign({}, c, { tz: tzOf(id, ws), hour: hourOf(id, ws) })) }));
   }
 
   // كل المعلقات في كل الأسابيع
@@ -289,7 +290,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
     };
     for (const sel of $$('[data-hr]', main)) sel.onchange = async () => {
       const t = JSON.parse(JSON.stringify(T()));
-      t.starts = Object.assign({}, t.starts || {}, { [sel.dataset.hr]: +sel.value });
+      t.hours = Object.assign({}, t.hours || {}, { [sel.dataset.hr]: +sel.value });
       try { await store.saveConfig(t); toast(`✅ صار يومه يبدأ الساعة ${hourLabel(+sel.value)}`); } catch (e) { toast(errMsg(e)); }
     };
     for (const b of $$('[data-ren]', main)) b.onclick = async () => {

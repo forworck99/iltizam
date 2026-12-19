@@ -1,6 +1,6 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
 import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName, hourLabel, DAY_HOUR, weekLast, nextWeek, isSkip } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE, resultsAt } from './stats.js';
+import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE, resultsAt, V6_FROM } from './stats.js';
 import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, EXAM_TXT } from './ui.js';
 
 const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
@@ -28,12 +28,15 @@ export function startPlayer(store, user, main) {
   const T = () => withDefaults(st.cfg);
   const wsOf = (d) => weekStartOf(d, T().weekStart);
   // توقيت كل متسابق يضبطه المشرف، وإلا فتوقيت الجهاز لصاحبه وتوقيت المشرف لغيره
-  const tzOf = (uid) => ((T().zones || {})[uid]) || (uid === user.uid ? DEVICE_TZ : TZ);
+  // نونو في موريتانيا إن لم يحدد المشرف توقيتها
+  const isNew = (ws) => !ws || ws >= V6_FROM;
+  const tzOf = (uid, name, ws) => ((T().zones || {})[uid]) || (uid === user.uid ? DEVICE_TZ : isNew(ws) && /نونو|nono/i.test(name || '') ? 'Africa/Nouakchott' : TZ);
   const myTz = () => tzOf(user.uid);
   // ساعة بداية اليوم يضبطها المشرف لكل متسابق، وإلا فـ 12 منتصف الليل لسيدا و6 صباحًا لغيره
-  const hourOf = (uid, name) => { const h = (T().starts || {})[uid]; return h !== undefined && h !== null && h !== '' ? +h : /سيد/.test(name || '') ? 0 : DAY_HOUR; };
-  const myH = () => hourOf(user.uid, st.me && st.me.name);
-  const cfgOf = (d) => Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz(), hour: myH() });
+  // من 19/12: يبدأ يوم كل متسابق الساعة 12 منتصف الليل بتوقيت بلده، ما لم يغيّره المشرف
+  const hourOf = (uid, name, ws) => { const ok = (h) => h !== undefined && h !== null && h !== ''; if (isNew(ws)) { const h = (T().hours || {})[uid]; return ok(h) ? +h : 0; } const h = (T().starts || {})[uid]; return ok(h) ? +h : /سيد/.test(name || '') ? 0 : DAY_HOUR; };
+  const myH = (ws) => hourOf(user.uid, st.me && st.me.name, ws);
+  const cfgOf = (d) => Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz(), hour: myH(wsOf(d)) });
   const myDecs = (ws) => ((st.decs[ws] || {})[user.uid]) || {};
   const byDate = () => groupBy(st.logs, 'date');
   const info = (d, now = Date.now()) => dayInfo(d, byDate()[d], myDecs(wsOf(d))[d], cfgOf(d), now);
@@ -48,7 +51,7 @@ export function startPlayer(store, user, main) {
   const weekPlayers = (ws, t, now) => {
     const box = st.res[ws], c = cfgForWeek(ws, t, st.weeks);
     if (!box || !box.logs) return null;
-    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => { const name = l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق'; return { uid, name, r: weekSummary(l, (box.decs || {})[uid] || {}, Object.assign({}, c, { tz: tzOf(uid), hour: hourOf(uid, name) }), now) }; });
+    return Object.entries(groupBy(box.logs, 'uid')).map(([uid, l]) => { const name = l.slice().sort((a, b) => b.ts - a.ts)[0].name || 'متسابق'; return { uid, name, r: weekSummary(l, (box.decs || {})[uid] || {}, Object.assign({}, c, { tz: tzOf(uid, name, c.weekStart), hour: hourOf(uid, name, c.weekStart) }), now) }; });
   };
 
   function render() {
@@ -67,7 +70,7 @@ export function startPlayer(store, user, main) {
     const cur = currentWeek(t, now, tz, h);
     if (!st.view) st.view = cur;
     if (!st.selD) { const y = add(td, -1); st.selD = y >= t.weekStart && !isSkip(y) && !info(y).logged && now < info(y).deadline ? y : td; st.view = wsOf(st.selD); }
-    const C = Object.assign(cfgForWeek(st.view, t, st.weeks), { tz, hour: h }), days = weekDays(C);
+    const C = Object.assign(cfgForWeek(st.view, t, st.weeks), { tz, hour: myH(st.view) }), days = weekDays(C);
     const sel = info(st.selD), sc = cfgOf(st.selD);
     const r = weekSummary(st.logs, myDecs(st.view), C, now);
     const rowOf = Object.fromEntries(r.rows.map((x) => [x.d, x]));
