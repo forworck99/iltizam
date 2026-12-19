@@ -205,3 +205,12 @@ test('الأسبوع الجديد يُفتح مبكرًا لأن الخميس و
   assert.equal(currentWeek(C, pst('2026-12-18', 23)), '2026-12-19');
   assert.ok(!allWeeks(C, {}, pst('2026-12-20', 12)).some((w) => w.weekStart === '2026-12-13'));
 });
+
+test('تجاهل حفظ نونو الخاطئ ليوم 19/12', () => {
+  const c = Object.assign(cfgForWeek('2026-12-19', C, {}), { tz: 'Africa/Nouakchott', hour: 0 });
+  const bad = Object.assign(log('2026-12-19', {}, Date.parse('2026-12-19T07:30:00Z')), { name: 'نونو' });
+  const good = Object.assign(log('2026-12-19', { dh: 20 }, Date.parse('2026-12-19T07:50:00Z')), { name: 'نونو' });
+  const now = Date.parse('2026-12-19T07:40:00Z');
+  assert.equal(dayInfo('2026-12-19', [bad], null, c, now).logged, false);
+  assert.equal(dayInfo('2026-12-19', [bad, good], null, c, now + 3e6).s.pts, 20);
+});

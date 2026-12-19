@@ -122,7 +122,7 @@ export const anomalies = (v, c) => c.tasks.filter((t) => (+((v || {})[t.id]) || 
 export function dayInfo(d, logs, decision, c, now = Date.now()) {
   const tz = c.tz, dl = dayDeadline(d, tz, c.hour), today = ymdTZ(now, tz, c.hour);
   // بعد الاعتماد النهائي للأسبوع لا يُقبل أي تسجيل جديد، وبعد المهلة لا يُقبل حفظ جديد
-  const list = (logs || []).filter((e) => !isStory(e) && (!c.finalAt || e.ts <= c.finalAt)).sort((a, b) => a.ts - b.ts);
+  const list = (logs || []).filter((e) => !isStory(e) && !ignoredLog(e) && (!c.finalAt || e.ts <= c.finalAt)).sort((a, b) => a.ts - b.ts);
   const saves = list.filter((e) => (e.kind || 'log') === 'log' && e.ts <= dl);
   const first = saves[0];
   const editUntil = first ? Math.min(first.ts + EDIT_MIN * 60e3, dl) : 0;
@@ -192,6 +192,9 @@ export function examInfo(decisions, c) {
   const state = dec && dec.action === 'approve' ? 'passed' : dec && dec.action === 'reject' ? 'failed' : 'pending';
   return { P, dec, state, pts: state === 'failed' ? -P : 0 };
 }
+
+// حفظ خاطئ بأصفار ليوم السبت 19/12 عند نونو قبل فتح الأسبوع الجديد لها: يُتجاهل، فتسجّل يومها من جديد
+export const ignoredLog = (e) => !!e && e.date === '2026-12-19' && /نونو|nono/i.test(e.name || '') && (e.ts || Infinity) < Date.parse('2026-12-19T07:37:30Z');
 
 export function storyInfo(logs, decisions, c, now = Date.now()) {
   const P = +c.story || 0;
