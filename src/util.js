@@ -17,7 +17,8 @@ const partsF = (tz) => (F['p' + tz] ||= new Intl.DateTimeFormat('en-US', { timeZ
 export const DAY_HOUR = 6;
 // ساعة بداية اليوم تختلف من متسابق لآخر (h)، وافتراضها 6 صباحًا
 export const dayStart = (s, tz = TZ, h = DAY_HOUR) => tzStart(s, h ?? DAY_HOUR, tz);
-export const ymdTZ = (t = Date.now(), tz = TZ, h = DAY_HOUR) => { const d = ymdF(tz).format(new Date(t)); return t < dayStart(d, tz, h) ? add(d, -1) : d; };
+// اليوم المحذوف يُعامَل كأنه اليوم التالي له، فيُفتح ما بعده مبكرًا
+export const ymdTZ = (t = Date.now(), tz = TZ, h = DAY_HOUR) => { let d = ymdF(tz).format(new Date(t)); if (t < dayStart(d, tz, h)) d = add(d, -1); while (SKIP_DAYS.includes(d)) d = add(d, 1); return d; };
 export const hourLabel = (h) => { h = +h || 0; return h === 0 ? '12 منتصف الليل' : h < 12 ? `${h} صباحًا` : h === 12 ? '12 ظهرًا' : `${h - 12} مساءً`; };
 
 export const parse = (s) => { const [a, b, c] = String(s).split('-').map(Number); return new Date(Date.UTC(a, b - 1, c)); };

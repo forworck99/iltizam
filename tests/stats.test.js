@@ -29,7 +29,7 @@ test('المهلة 24 ساعة بعد نهاية اليوم، ومنها آخر 
 test('الأسابيع تتقدّم تلقائيًا', () => {
   assert.equal(weekStartOf('2026-12-06', '2026-11-29'), '2026-12-06');
   assert.equal(currentWeek(C, pst('2026-12-14', 9)), '2026-12-13');
-  assert.equal(allWeeks(C, {}, pst('2026-12-14', 9)).length, 3);
+  assert.equal(allWeeks(C, {}, pst('2026-12-14', 9)).length, 2); // أسبوع 13/12 مُلغى
 });
 
 test('النقاط والمستويات والمكافآت', () => {
@@ -184,7 +184,7 @@ test('أسبوع قصير ينتهي الجمعة 18/12، والجديد يبد�
   assert.equal(weekDays({ weekStart: '2026-12-13' }).length, 4);
   assert.equal(weekEnd('2026-12-13'), pst('2026-12-19', 6));
   assert.ok(resultsAt('2026-12-13') >= weekEnd('2026-12-13'));
-  assert.deepEqual(allWeeks(C, {}, pst('2026-12-27', 12)).map((w) => w.weekStart), ['2026-11-29', '2026-12-06', '2026-12-13', '2026-12-19', '2026-12-26']);
+  assert.deepEqual(allWeeks(C, {}, pst('2026-12-27', 12)).map((w) => w.weekStart), ['2026-11-29', '2026-12-06', '2026-12-19', '2026-12-26']);
 });
 
 test('الخطة 6: ثماني مهام وامتحان بلا قصة', () => {
@@ -197,4 +197,11 @@ test('الخطة 6: ثماني مهام وامتحان بلا قصة', () => {
   assert.equal(weekSummary([], { exam: { action: 'reject' } }, cc, pst('2026-12-20', 12)).exam.pts, -100);
   assert.equal(weekSummary([], { exam: { action: 'approve' } }, cc, pst('2026-12-20', 12)).exam.pts, 0);
   assert.equal(weekSummary([], {}, cc, pst('2026-12-20', 12)).story, null);
+});
+
+test('الأسبوع الجديد يُفتح مبكرًا لأن الخميس والجمعة محذوفان', () => {
+  assert.equal(ymdTZ(pst('2026-12-18', 23), 'America/Los_Angeles', 0), '2026-12-19');
+  assert.equal(ymdTZ(pst('2026-12-17', 9), 'America/Los_Angeles', 6), '2026-12-19');
+  assert.equal(currentWeek(C, pst('2026-12-18', 23)), '2026-12-19');
+  assert.ok(!allWeeks(C, {}, pst('2026-12-20', 12)).some((w) => w.weekStart === '2026-12-13'));
 });

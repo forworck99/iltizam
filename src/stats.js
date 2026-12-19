@@ -86,9 +86,12 @@ export const resultsAt = (ws) => Math.max(weekEnd(ws), Date.parse(ws + 'T14:00:0
 // المهلة: 24 ساعة بعد نهاية اليوم بتوقيت المتسابق، ومنها آخر يوم في الأسبوع
 export const dayDeadline = (d, tz, h) => dayStart(add(d, 2), tz, h);
 
+// أسابيع أُلغيت كليًا: لا نتائج لها ولا غرامات، ولا تظهر في أي مكان
+export const VOID_WEEKS = ['2026-12-13'];
+
 export function allWeeks(template, weeks, now = Date.now(), tz, h) {
   const t = withDefaults(template), cur = currentWeek(t, now, tz, h), out = [];
-  for (let w = t.weekStart; w <= cur; w = nextWeek(w)) out.push(cfgForWeek(w, t, weeks));
+  for (let w = t.weekStart; w <= cur; w = nextWeek(w)) if (!VOID_WEEKS.includes(w)) out.push(cfgForWeek(w, t, weeks));
   return out;
 }
 
