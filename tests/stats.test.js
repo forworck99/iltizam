@@ -189,8 +189,8 @@ test('أسبوع قصير ينتهي الجمعة 18/12، والجديد يبد�
 
 test('الخطة 6: ثماني مهام وامتحان بلا قصة', () => {
   const c = cfgForWeek('2026-12-19', C, { '2026-12-19': { tasks: C.tasks, plan: 5 } });
-  assert.equal(c.plan, 6); assert.equal(c.story, 0); assert.equal(c.exam, 100);
-  assert.equal(c.tasks.length, 8);
+  assert.equal(c.plan, 7); assert.equal(c.story, 0); assert.equal(c.exam, 100);
+  assert.equal(c.tasks.length, 9); assert.equal(c.tasks[3].id, 'rd');
   assert.equal(cfgForWeek('2026-12-13', C, { '2026-12-13': { plan: 5, tasks: C.tasks } }).plan, 5);
   const cc = Object.assign({}, c, { tz: 'America/Los_Angeles', hour: 6 });
   assert.equal(weekSummary([], {}, cc, pst('2026-12-20', 12)).exam.state, 'pending');
@@ -213,4 +213,14 @@ test('تجاهل حفظ نونو الخاطئ ليوم 19/12', () => {
   const now = Date.parse('2026-12-19T07:40:00Z');
   assert.equal(dayInfo('2026-12-19', [bad], null, c, now).logged, false);
   assert.equal(dayInfo('2026-12-19', [bad, good], null, c, now + 3e6).s.pts, 20);
+});
+
+test('حفظ قبل إضافة البقرة يبقى قابلًا للتعديل حتى المهلة', () => {
+  const c = Object.assign(cfgForWeek('2026-12-19', C, {}), { tz: 'America/Los_Angeles', hour: 0 });
+  const v = { dh: 20, sb: 20, qi: 8, du: 5, en: 30, sp: 15, or: 10, pl: 15 };
+  const a = log('2026-12-19', v, pst('2026-12-19', 2));
+  const b = log('2026-12-19', Object.assign({ rd: 40 }, v), pst('2026-12-19', 9));
+  const x = dayInfo('2026-12-19', [a], null, c, pst('2026-12-19', 8));
+  assert.equal(x.editable, true);
+  assert.equal(dayInfo('2026-12-19', [a, b], null, c, pst('2026-12-19', 10)).s.l, 3);
 });

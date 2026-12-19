@@ -45,7 +45,10 @@ export const V6_TASKS = [
   { id: 'pl', name: 'التخطيط ومراجعة الأخطاء', unit: 'دقيقة', min: 5, mid: 8, full: 15, per: 1, pts: 1 },
 ];
 export const V6 = { tasks: V6_TASKS, story: 0, exam: 100, plan: 6 };
-export const PLANS = [[V5_FROM, V5], [V6_FROM, V6]];
+// الخطة 7 (من 19/12 أيضًا): الخطة 6 مع قراءة البقرة بعد القيام
+export const V7_TASKS = [...V6_TASKS.slice(0, 3), { id: 'rd', name: 'قراءة البقرة', unit: 'ثمن', min: 4, mid: 20, full: 40, per: 1, pts: 1 }, ...V6_TASKS.slice(3)];
+export const V7 = Object.assign({}, V6, { tasks: V7_TASKS, plan: 7 });
+export const PLANS = [[V5_FROM, V5], [V6_FROM, V6], [V6_FROM, V7]];
 // الخطة التي يجب أن يكون عليها الأسبوع، إن لم يكن عليها بعد (تُفرض حتى لو لم يفتح المشرف لوحته)
 export const planFor = (ws) => { let p = null; for (const [d, o] of PLANS) if (ws >= d) p = o; return p; };
 export const needsPlan = (ws, o) => { const p = planFor(ws); return p && (+((o || {}).plan) || 0) < p.plan ? p : null; };
@@ -125,7 +128,9 @@ export function dayInfo(d, logs, decision, c, now = Date.now()) {
   const list = (logs || []).filter((e) => !isStory(e) && !ignoredLog(e) && (!c.finalAt || e.ts <= c.finalAt)).sort((a, b) => a.ts - b.ts);
   const saves = list.filter((e) => (e.kind || 'log') === 'log' && e.ts <= dl);
   const first = saves[0];
-  const editUntil = first ? Math.min(first.ts + EDIT_MIN * 60e3, dl) : 0;
+  // إن أُضيفت مهمة بعد أول حفظ (مثل البقرة)، يبقى التعديل الحر مفتوحًا حتى المهلة
+  const added = !!first && c.tasks.some((t) => !(t.id in (first.v || {})));
+  const editUntil = first ? (added ? dl : Math.min(first.ts + EDIT_MIN * 60e3, dl)) : 0;
   const base = first ? saves.filter((e) => e.ts <= editUntil).pop() : null;
   const fix = first ? list.find((e) => e.kind === 'fix' && e.ts > first.ts) || null : null;
   const ignored = list.filter((e) => e !== fix && !(e.kind === 'log' && e.ts <= editUntil)).length;
