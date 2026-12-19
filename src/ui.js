@@ -1,5 +1,5 @@
 // عناصر واجهة مشتركة
-import { esc, N, dm, dn, add, fmtTime, weekLen, weekLast } from './util.js';
+import { esc, N, dm, dn, add, fmtTime, weekLen, weekLast, isSkip } from './util.js';
 import { LV } from './stats.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
@@ -136,7 +136,7 @@ export function examCell(s) {
   if (s.state === 'pending') return '<span class="wait" title="قيد الانتظار">⏳</span>';
   return s.state === 'passed' ? '<span class="gain">✓ ناجح</span>' : `<span class="fine">−${N(s.P)}</span>`;
 }
-const weekDaysOf = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i));
+const weekDaysOf = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i)).filter((d) => !isSkip(d));
 
 export function rulesCard(c) {
   const v5 = +c.plan >= 5, p5 = +c.plan === 5, p6 = +c.plan >= 6;

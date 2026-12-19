@@ -171,14 +171,16 @@ test('القصة: اعتماد +100، رفض −100، وعدم التسجيل �
 test('أسبوع قصير ينتهي الجمعة 18/12، والجديد يبدأ السبت 19/12', async () => {
   const { weekStartOf, weekLen, nextWeek } = await import('../src/util.js');
   const { weekDays, resultsAt } = await import('../src/stats.js');
-  assert.equal(weekStartOf('2026-12-18', '2026-11-29'), '2026-12-13');
+  assert.equal(weekStartOf('2026-12-18', '2026-11-29'), '2026-12-19'); // يوم محذوف
+  assert.equal(weekStartOf('2026-12-17', '2026-11-29'), '2026-12-13');
   assert.equal(weekStartOf('2026-12-19', '2026-11-29'), '2026-12-19');
   assert.equal(weekStartOf('2026-12-25', '2026-11-29'), '2026-12-19');
   assert.equal(weekStartOf('2026-12-26', '2026-11-29'), '2026-12-26');
   assert.equal(weekStartOf('2026-12-10', '2026-11-29'), '2026-12-06');
   assert.equal(weekLen('2026-12-13'), 6); assert.equal(weekLen('2026-12-19'), 7);
   assert.equal(nextWeek('2026-12-13'), '2026-12-19');
-  assert.equal(weekDays({ weekStart: '2026-12-13' }).at(-1), '2026-12-18');
+  assert.equal(weekDays({ weekStart: '2026-12-13' }).at(-1), '2026-12-17');
+  assert.equal(weekDays({ weekStart: '2026-12-13' }).length, 5);
   assert.equal(weekEnd('2026-12-13'), pst('2026-12-19', 6));
   assert.ok(resultsAt('2026-12-13') >= weekEnd('2026-12-13'));
   assert.deepEqual(allWeeks(C, {}, pst('2026-12-27', 12)).map((w) => w.weekStart), ['2026-11-29', '2026-12-06', '2026-12-13', '2026-12-19', '2026-12-26']);

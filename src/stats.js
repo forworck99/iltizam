@@ -1,5 +1,5 @@
 // كل الحسابات تُستخرج من سجل التسجيلات وقرارات المشرف، ولا يُخزَّن عدّاد جاهز
-import { add, dayStart, ymdTZ, weekStartOf, weekLen, nextWeek } from './util.js';
+import { add, dayStart, ymdTZ, weekStartOf, weekLen, nextWeek, isSkip } from './util.js';
 
 export const LV = ['دون الأدنى', 'الأدنى', 'المتوسط', 'الكامل'];
 export const EDIT_MIN = 30; // دقائق التعديل الحر بعد أول حفظ
@@ -79,7 +79,7 @@ export function cfgForWeek(ws, template, weeks) {
 export const BET_FIXED = [['2026-12-02', 30000]];
 
 export const currentWeek = (template, now = Date.now(), tz, h) => weekStartOf(ymdTZ(now, tz, h), withDefaults(template).weekStart);
-export const weekDays = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i));
+export const weekDays = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i)).filter((d) => !isSkip(d));
 export const weekEnd = (ws) => dayStart(nextWeek(ws)); // الساعة 6 صباح اليوم التالي لآخر يوم، بتوقيت المشرف
 // متى يستطيع كل متسابق قراءة سجلات الآخر (قواعد Firestore تفتحها بعد 7 أيام و14 ساعة بتوقيت UTC)
 export const resultsAt = (ws) => Math.max(weekEnd(ws), Date.parse(ws + 'T14:00:00Z') + 7 * 864e5);
@@ -214,6 +214,6 @@ export function streak(logs, decisionsByWeek, template, weeks, now = Date.now(),
   };
   let n = 0, d = today;
   if (!ok(d)) d = add(d, -1); // اليوم الجاري لم ينتهِ بعد
-  for (let i = 0; i < 400 && d >= t.weekStart && ok(d); i++, d = add(d, -1)) n++;
+  for (let i = 0; i < 400 && d >= t.weekStart && (isSkip(d) || ok(d)); i++, d = add(d, -1)) if (!isSkip(d)) n++;
   return n;
 }

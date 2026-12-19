@@ -1,5 +1,5 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
-import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName, hourLabel, DAY_HOUR, weekLast, nextWeek } from './util.js';
+import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName, hourLabel, DAY_HOUR, weekLast, nextWeek, isSkip } from './util.js';
 import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE, resultsAt } from './stats.js';
 import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, EXAM_TXT } from './ui.js';
 
@@ -66,7 +66,7 @@ export function startPlayer(store, user, main) {
 
     const cur = currentWeek(t, now, tz, h);
     if (!st.view) st.view = cur;
-    if (!st.selD) { const y = add(td, -1); st.selD = y >= t.weekStart && !info(y).logged && now < info(y).deadline ? y : td; st.view = wsOf(st.selD); }
+    if (!st.selD) { const y = add(td, -1); st.selD = y >= t.weekStart && !isSkip(y) && !info(y).logged && now < info(y).deadline ? y : td; st.view = wsOf(st.selD); }
     const C = Object.assign(cfgForWeek(st.view, t, st.weeks), { tz, hour: h }), days = weekDays(C);
     const sel = info(st.selD), sc = cfgOf(st.selD);
     const r = weekSummary(st.logs, myDecs(st.view), C, now);
@@ -84,7 +84,7 @@ export function startPlayer(store, user, main) {
       <div class="wnav"><button class="ghost sm" id="wp" ${vi > 0 ? '' : 'disabled'} aria-label="الأسبوع السابق">›</button><b>${weekLabel(st.view)}</b><button class="ghost sm" id="wn" ${vi < weeks.length - 1 ? '' : 'disabled'} aria-label="الأسبوع التالي">‹</button></div>
       <div class="strip daypick">${days.map((d) => { const x = rowOf[d]; return `<button class="${lvClass(x)} ${d === st.selD ? 'sel' : ''}" ${d <= td ? `data-day="${d}"` : 'disabled'} aria-pressed="${d === st.selD}"><span>${esc(d === td ? 'اليوم' : dn(d).replace(/^ال/, ''))}</span><small>${N(dm(d))}</small><b class="n">${x && (x.logged || x.dec) ? x.s.total : '–'}</b></button>`; }).join('')}</div>
     </section>
-    ${dayPanel(sel, sc, now)}
+    ${isSkip(st.selD) ? `<section class="card"><h2>${dayLabel(st.selD)}</h2><p class="big-msg">🗓️ هذا اليوم محذوف من التحدي</p><p class="note">لا يُسجَّل، ولا غرامة عليه. يبدأ الجدول الجديد ${esc(dn(st.view))} ${N(dm(st.view))} الساعة ${esc(hourLabel(h))}.</p></section>` : dayPanel(sel, sc, now)}
     ${storyCard(r.story, C, td, now)}
     ${examCard(r.exam)}
     <section class="card"><h2>أسبوعي <span class="note">${weekLabel(st.view)}</span></h2>
@@ -96,7 +96,7 @@ export function startPlayer(store, user, main) {
     ${resultsCard(t, cur, now)}${st.board || ''}
     ${extras(C)}`;
 
-    bindDay(sel, sc);
+    if (!isSkip(st.selD)) bindDay(sel, sc);
     bindStory(C, td);
     for (const b of $$('[data-day]', main)) b.onclick = () => { st.selD = b.dataset.day; st.mode = 'view'; st.draft = null; st.note = ''; st.saved = null; render(); };
     $('#wp').onclick = () => { st.view = weeks[vi - 1]; st.selD = weekLast(st.view) <= td ? weekLast(st.view) : td; st.draft = null; st.mode = 'view'; render(); };
