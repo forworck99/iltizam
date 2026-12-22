@@ -1,6 +1,7 @@
 // الدخول والتوجيه حسب الدور
 import { firebaseStore, mockStore } from './store.js';
-import { ADMIN_EMAIL, esc } from './util.js';
+import { ADMIN_EMAIL, esc, N, add } from './util.js';
+import { currentWeek, withDefaults, BET_FIXED } from './stats.js';
 import { $, toast, errMsg } from './ui.js';
 
 const params = new URLSearchParams(location.search);
@@ -10,6 +11,14 @@ const store = isMock ? mockStore(params.get('mock') === 'admin') : firebaseStore
 
 const main = $('#main'), tabs = $('#tabs'), who = $('#who');
 let stop = null, gen = 0;
+
+// شعار رهان الأسبوع: يراه كل من يفتح التطبيق، حتى قبل الدخول
+{
+  const ws = currentWeek(withDefaults({}));
+  const fx = BET_FIXED.find(([d]) => ws <= d && add(ws, 7) > d);
+  const top = document.querySelector('header.top');
+  if (fx && top) top.insertAdjacentHTML('afterend', `<div class="betbar" role="note"><small>💰 رهان هذا الأسبوع</small><b>${N(fx[1] * 2)} أوقية</b><small>${N(fx[1])} أوقية لكل متسابق</small></div>`);
+}
 
 if (isMock) document.body.insertAdjacentHTML('afterbegin', '<div class="mockbar">نسخة تجريبية: البيانات لا تُحفظ</div>');
 

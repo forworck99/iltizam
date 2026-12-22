@@ -1,6 +1,6 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
 import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName, hourLabel, DAY_HOUR, weekLast, nextWeek, isSkip } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE, resultsAt, V6_FROM } from './stats.js';
+import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE, resultsAt, V6_FROM, dayCfg, rankPlayers, hasWinner } from './stats.js';
 import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, EXAM_TXT } from './ui.js';
 
 const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
@@ -36,7 +36,7 @@ export function startPlayer(store, user, main) {
   // من 19/12: يبدأ يوم كل متسابق الساعة 12 منتصف الليل بتوقيت بلده، ما لم يغيّره المشرف
   const hourOf = (uid, name, ws) => { const ok = (h) => h !== undefined && h !== null && h !== ''; if (isNew(ws)) { const h = (T().hours || {})[uid]; return ok(h) ? +h : 0; } const h = (T().starts || {})[uid]; return ok(h) ? +h : /سيد/.test(name || '') ? 0 : DAY_HOUR; };
   const myH = (ws) => hourOf(user.uid, st.me && st.me.name, ws);
-  const cfgOf = (d) => Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz(), hour: myH(wsOf(d)) });
+  const cfgOf = (d) => dayCfg(Object.assign(cfgForWeek(wsOf(d), T(), st.weeks), { tz: myTz(), hour: myH(wsOf(d)) }), d);
   const myDecs = (ws) => ((st.decs[ws] || {})[user.uid]) || {};
   const byDate = () => groupBy(st.logs, 'date');
   const info = (d, now = Date.now()) => dayInfo(d, byDate()[d], myDecs(wsOf(d))[d], cfgOf(d), now);
@@ -150,7 +150,7 @@ export function startPlayer(store, user, main) {
 
   // ── لوحة اليوم المختار ──
   function dayPanel(x, c, now) {
-    const head = `<div class="row between"><h2>${dayLabel(x.d)}</h2>${levelPill(x)}</div>${dayBadges(x) ? `<p>${dayBadges(x)}</p>` : ''}`;
+    const head = `<div class="row between"><h2>${dayLabel(x.d)}</h2>${levelPill(x)}</div>${c.restDay ? '<p class="rest">😌 يوم الراحة: يكفي فيه الحد الأدنى، ولا يُحسب ما زاد عليه.</p>' : ''}${dayBadges(x) ? `<p>${dayBadges(x)}</p>` : ''}`;
     const fin = !!c.finalAt;
     // لم يُسجَّل بعد، وما زال في مهلته: نموذج الحفظ
     if (!fin && !x.logged && !x.closed) {
@@ -319,9 +319,9 @@ export function startPlayer(store, user, main) {
     const totals = {};
     for (const w of ended) {
       const ps = weekPlayers(w, t, now); if (!ps) continue;
-      const top = ps.slice().sort((a, b) => b.r.total - a.r.total);
+      const top = rankPlayers(ps);
       for (const p of ps) { const o = (totals[p.uid] ||= { name: p.name, total: 0, wins: 0 }); o.total += p.r.total; o.name = p.name; }
-      if (top.length && top[0].r.total > 0 && !(top[1] && top[1].r.total === top[0].r.total)) totals[top[0].uid].wins++;
+      if (hasWinner(top)) totals[top[0].uid].wins++;
     }
     st.board = overallBoard(totals, ended.length);
     return `<section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : '<span class="pill">أولية</span>'}</h2>

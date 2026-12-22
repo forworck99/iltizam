@@ -168,23 +168,17 @@ test('القصة: اعتماد +100، رفض −100، وعدم التسجيل �
   assert.equal(weekSummary([lateClaim], {}, c, after + 2000).story.state, 'missed');
 });
 
-test('أسبوع قصير ينتهي الجمعة 18/12، والجديد يبدأ السبت 19/12', async () => {
+test('الأسابيع: 13/12 قصير، و19/12 ملغى، ثم من الثلاثاء 22/12', async () => {
   const { weekStartOf, weekLen, nextWeek } = await import('../src/util.js');
-  const { weekDays, resultsAt } = await import('../src/stats.js');
-  assert.equal(weekStartOf('2026-12-18', '2026-11-29'), '2026-12-19'); // يوم محذوف
-  assert.equal(weekStartOf('2026-12-17', '2026-11-29'), '2026-12-19');
+  const { weekDays } = await import('../src/stats.js');
   assert.equal(weekStartOf('2026-12-16', '2026-11-29'), '2026-12-13');
-  assert.equal(weekStartOf('2026-12-19', '2026-11-29'), '2026-12-19');
-  assert.equal(weekStartOf('2026-12-25', '2026-11-29'), '2026-12-19');
-  assert.equal(weekStartOf('2026-12-26', '2026-11-29'), '2026-12-26');
-  assert.equal(weekStartOf('2026-12-10', '2026-11-29'), '2026-12-06');
-  assert.equal(weekLen('2026-12-13'), 6); assert.equal(weekLen('2026-12-19'), 7);
-  assert.equal(nextWeek('2026-12-13'), '2026-12-19');
-  assert.equal(weekDays({ weekStart: '2026-12-13' }).at(-1), '2026-12-16');
-  assert.equal(weekDays({ weekStart: '2026-12-13' }).length, 4);
-  assert.equal(weekEnd('2026-12-13'), pst('2026-12-19', 6));
-  assert.ok(resultsAt('2026-12-13') >= weekEnd('2026-12-13'));
-  assert.deepEqual(allWeeks(C, {}, pst('2026-12-27', 12)).map((w) => w.weekStart), ['2026-11-29', '2026-12-06', '2026-12-19', '2026-12-26']);
+  for (const d of ['2026-12-17', '2026-12-19', '2026-12-21', '2026-12-22', '2026-12-28']) assert.equal(weekStartOf(d, '2026-11-29'), '2026-12-22');
+  assert.equal(weekStartOf('2026-12-29', '2026-11-29'), '2026-12-29');
+  assert.equal(weekLen('2026-12-22'), 7);
+  assert.equal(nextWeek('2026-12-22'), '2026-12-29');
+  assert.equal(weekDays({ weekStart: '2026-12-22' }).at(-1), '2026-12-28');
+  assert.equal(weekEnd('2026-12-22'), pst('2026-12-29', 6));
+  assert.deepEqual(allWeeks(C, {}, pst('2026-12-30', 12)).map((w) => w.weekStart), ['2026-11-29', '2026-12-06', '2026-12-22', '2026-12-29']);
 });
 
 test('الخطة 6: ثماني مهام وامتحان بلا قصة', () => {
@@ -199,11 +193,28 @@ test('الخطة 6: ثماني مهام وامتحان بلا قصة', () => {
   assert.equal(weekSummary([], {}, cc, pst('2026-12-20', 12)).story, null);
 });
 
-test('الأسبوع الجديد يُفتح مبكرًا لأن الخميس والجمعة محذوفان', () => {
-  assert.equal(ymdTZ(pst('2026-12-18', 23), 'America/Los_Angeles', 0), '2026-12-19');
-  assert.equal(ymdTZ(pst('2026-12-17', 9), 'America/Los_Angeles', 6), '2026-12-19');
-  assert.equal(currentWeek(C, pst('2026-12-18', 23)), '2026-12-19');
-  assert.ok(!allWeeks(C, {}, pst('2026-12-20', 12)).some((w) => w.weekStart === '2026-12-13'));
+test('أسبوع الثلاثاء يُفتح مبكرًا لأن ما قبله محذوف', () => {
+  assert.equal(ymdTZ(pst('2026-12-21', 22), 'America/Los_Angeles', 0), '2026-12-22');
+  assert.equal(currentWeek(C, pst('2026-12-21', 22)), '2026-12-22');
+  assert.ok(!allWeeks(C, {}, pst('2026-12-23', 12)).some((w) => w.weekStart === '2026-12-13' || w.weekStart === '2026-12-19'));
+});
+
+test('الخطة 8: أذكار الصباح والمساء، ويوم الراحة، والخسارة التلقائية', async () => {
+  const { dayCfg, rankPlayers, isTie, hasWinner } = await import('../src/stats.js');
+  const c = Object.assign(cfgForWeek('2026-12-22', C, {}), { tz: 'America/Los_Angeles', hour: 0 });
+  assert.equal(c.plan, 8); assert.equal(c.tasks.length, 11); assert.equal(c.bet, 20000);
+  assert.equal(c.tasks[0].id, 'am'); assert.ok(c.tasks.some((t) => t.id === 'pm' && t.min === 3 && t.mid === 5 && t.full === 7));
+  const full = Object.fromEntries(c.tasks.map((t) => [t.id, t.full]));
+  const r = dayCfg(c, '2026-12-28');
+  assert.equal(r.restDay, true); assert.equal(score(full, r).bonus, 0);
+  const minPts = c.tasks.reduce((a, t) => a + t.min * t.pts, 0);
+  assert.equal(score(full, r).pts, minPts);
+  assert.ok(!dayCfg(c, '2026-12-27').restDay);
+  const ps = [{ r: { total: 500, forfeit: true } }, { r: { total: 100 } }];
+  const s = rankPlayers(ps);
+  assert.equal(s[0].r.total, 100); assert.ok(!isTie(s)); assert.ok(hasWinner(s));
+  assert.ok(hasWinner(rankPlayers([{ r: { total: 0, forfeit: true } }, { r: { total: 0 } }])));
+  assert.equal(weekSummary([], { forfeit: { action: 'reject' } }, c, pst('2026-12-23', 12)).forfeit, true);
 });
 
 test('تجاهل حفظ نونو الخاطئ ليوم 19/12', () => {

@@ -1,6 +1,6 @@
 // لوحة تحكم المشرف: ترى كل شيء، وتقرّ المعلقات، وتعدّل أي يوم، وتضبط التحدي كل أسبوع
 import { esc, N, add, dm, dn, weekStartOf, TZ, ZONES, zoneName, hourLabel, DAY_HOUR, nextWeek } from './util.js';
-import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV, needsPlan, V6_FROM } from './stats.js';
+import { withDefaults, cfgForWeek, currentWeek, allWeeks, weekDays, weekEnd, weekSummary, groupBy, pick, score, LV, needsPlan, V6_FROM, rankPlayers, hasWinner } from './stats.js';
 import { $, $$, toast, errMsg, twoStep, lvClass, levelPill, dayBadges, dayLog, rulesCard, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, storyCell, EXAM_TXT, examCell } from './ui.js';
 import RULES from '../firestore.rules';
 
@@ -172,6 +172,7 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
         ${detail}` : '<p class="note">لم يسجّل أحد بعد. أرسل رابط التطبيق للمتسابقَين ليُنشئا حسابيهما.</p>'}
     </section>
     ${c.story && ps.length ? `<section class="card story"><h2>📖 قصة الأسبوع</h2>${ps.map((p) => storyHtml(ws, p, c)).join('')}<p class="note">اعتمادك يضيف ${N(c.story)} نقطة، ورفضك يخصم ${N(c.story)}. ومن لم يسجّلها حتى نهاية الأسبوع يُخصم منه ${N(c.story)}.</p></section>` : ''}
+    ${+c.plan >= 8 && ps.length ? `<section class="card story"><h2>🛑 الخسارة التلقائية</h2>${ps.map((p) => `<div class="qitem"><div class="row between"><b>${esc(p.name)}</b><span class="${p.r.forfeit ? 'fine' : 'note'}">${p.r.forfeit ? 'خاسر هذا الأسبوع' : '–'}</span></div>${c.finalAt ? '' : `<div class="row decide">${p.r.forfeit ? `<button class="ghost" data-act="clear" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="forfeit">إلغاء الخسارة</button>` : `<button class="ghost" data-act="reject" data-ws="${ws}" data-uid="${esc(p.id)}" data-d="forfeit">اعتباره خاسرًا</button>`}</div>`}</div>`).join('')}<p class="note">لمن طلب من صاحبه أن يسامحه، أو تعاطف معه: يخسر الأسبوع، ويفوز الآخر بالجائزة كلها.</p></section>` : ''}
     ${c.exam && ps.length ? `<section class="card story"><h2>📝 امتحان الأسبوع</h2>${ps.map((p) => examHtml(ws, p, c)).join('')}<p class="note">في الأحزاب الستة المحفوظة. الراسب يُخصم منه ${N(c.exam)} نقطة، ولا شيء للناجح.</p></section>` : ''}
     <section class="card"><h2>النتائج ${c.finalAt ? '<span class="pill l3">نهائية</span>' : ended ? '<span class="pill l2">ظاهرة للجميع</span>' : '<span class="pill">تظهر عند نهاية الأسبوع</span>'}</h2>
       ${weekResults(ps, c)}
@@ -192,9 +193,9 @@ export function startAdmin(store, user, main, tabsEl, projectId) {
   function board() {
     const ended = allWeeks(T(), st.weeks).filter((w) => Date.now() >= weekEnd(w.weekStart)), totals = {};
     for (const w of ended) {
-      const ps = players(w.weekStart).slice().sort((a, b) => b.r.total - a.r.total);
+      const ps = rankPlayers(players(w.weekStart));
       for (const p of ps) { const o = (totals[p.id] ||= { name: p.name, total: 0, wins: 0 }); o.total += p.r.total; }
-      if (ps.length && ps[0].r.total > 0 && !(ps[1] && ps[1].r.total === ps[0].r.total)) totals[ps[0].id].wins++;
+      if (hasWinner(ps)) totals[ps[0].id].wins++;
     }
     return ended.length ? overallBoard(totals, ended.length) : '';
   }

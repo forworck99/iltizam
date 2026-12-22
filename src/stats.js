@@ -1,5 +1,5 @@
 // كل الحسابات تُستخرج من سجل التسجيلات وقرارات المشرف، ولا يُخزَّن عدّاد جاهز
-import { add, dayStart, ymdTZ, weekStartOf, weekLen, nextWeek, isSkip } from './util.js';
+import { add, dayStart, ymdTZ, weekStartOf, weekLen, nextWeek, isSkip, weekLast } from './util.js';
 
 export const LV = ['دون الأدنى', 'الأدنى', 'المتوسط', 'الكامل'];
 export const EDIT_MIN = 30; // دقائق التعديل الحر بعد أول حفظ
@@ -18,7 +18,7 @@ export const DEFAULT_CONFIG = {
     { id: 'rd', name: 'قراءة البقرة', unit: 'ثمن', min: 4, mid: 20, full: 40, per: 1, pts: 1 },
   ],
 };
-export const WEEK_KEYS = ['title', 'bet', 'penMin', 'penLate', 'bonusMid', 'bonusFull', 'tasks', 'story', 'exam', 'plan'];
+export const WEEK_KEYS = ['title', 'bet', 'penMin', 'penLate', 'bonusMid', 'bonusFull', 'tasks', 'story', 'exam', 'rest', 'plan'];
 
 // الخطة 5 (من أسبوع 6/12/2026): ست مهام يومية، وقصة تُحفظ مرة في الأسبوع
 export const V5_FROM = '2026-12-06';
@@ -48,7 +48,21 @@ export const V6 = { tasks: V6_TASKS, story: 0, exam: 100, plan: 6 };
 // الخطة 7 (من 19/12 أيضًا): الخطة 6 مع قراءة البقرة بعد القيام
 export const V7_TASKS = [...V6_TASKS.slice(0, 3), { id: 'rd', name: 'قراءة البقرة', unit: 'ثمن', min: 4, mid: 20, full: 40, per: 1, pts: 1 }, ...V6_TASKS.slice(3)];
 export const V7 = Object.assign({}, V6, { tasks: V7_TASKS, plan: 7 });
-export const PLANS = [[V5_FROM, V5], [V6_FROM, V6], [V6_FROM, V7]];
+// الخطة 8 (من الثلاثاء 22/12/2026): أسبوع من الثلاثاء إلى الاثنين، وأذكار الصباح والمساء، والاثنين يوم راحة
+export const V8_FROM = '2026-12-22';
+const AZK = (id, name) => ({ id, name, unit: 'دقيقة', min: 3, mid: 5, full: 7, per: 1, pts: 1 });
+export const V8_TASKS = [AZK('am', 'أذكار الصباح'), ...V7_TASKS.slice(0, 6), AZK('pm', 'أذكار المساء'), ...V7_TASKS.slice(6)];
+export const V8 = Object.assign({}, V7, { tasks: V8_TASKS, plan: 8, rest: 1 });
+export const PLANS = [[V5_FROM, V5], [V6_FROM, V6], [V6_FROM, V7], [V8_FROM, V8]];
+
+// يوم الراحة (آخر يوم في الأسبوع): يكفي فيه الحد الأدنى، ولا يُحسب ما زاد عليه ولا مكافأة
+export const isRest = (c, d) => !!c.rest && d === weekLast(c.weekStart);
+export const dayCfg = (c, d) => (isRest(c, d) ? Object.assign({}, c, { restDay: true, bonusMid: 0, bonusFull: 0, tasks: c.tasks.map((t) => Object.assign({}, t, { mid: t.min, full: t.min })) }) : c);
+
+// الخسارة التلقائية (طلب المسامحة أو التعاطف): يقرّرها المشرف، فيفوز الآخر
+export const rankPlayers = (ps) => ps.slice().sort((a, b) => (!!a.r.forfeit - !!b.r.forfeit) || b.r.total - a.r.total);
+export const isTie = (s) => s.length > 1 && !!s[0].r.forfeit === !!s[1].r.forfeit && s[0].r.total === s[1].r.total;
+export const hasWinner = (s) => s.length > 0 && !isTie(s) && (s[0].r.total > 0 || (s.length > 1 && !!s[1].r.forfeit && !s[0].r.forfeit));
 // الخطة التي يجب أن يكون عليها الأسبوع، إن لم يكن عليها بعد (تُفرض حتى لو لم يفتح المشرف لوحته)
 export const planFor = (ws) => { let p = null; for (const [d, o] of PLANS) if (ws >= d) p = o; return p; };
 export const needsPlan = (ws, o) => { const p = planFor(ws); return p && (+((o || {}).plan) || 0) < p.plan ? p : null; };
@@ -79,7 +93,7 @@ export function cfgForWeek(ws, template, weeks) {
 }
 
 // رهانات متفق عليها لأسابيع بعينها (التاريخ: أي يوم داخل الأسبوع)
-export const BET_FIXED = [['2026-12-02', 30000]];
+export const BET_FIXED = [['2026-12-02', 30000], ['2026-12-22', 20000]];
 
 export const currentWeek = (template, now = Date.now(), tz, h) => weekStartOf(ymdTZ(now, tz, h), withDefaults(template).weekStart);
 export const weekDays = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i)).filter((d) => !isSkip(d));
@@ -90,7 +104,7 @@ export const resultsAt = (ws) => Math.max(weekEnd(ws), Date.parse(ws + 'T14:00:0
 export const dayDeadline = (d, tz, h) => dayStart(add(d, 2), tz, h);
 
 // أسابيع أُلغيت كليًا: لا نتائج لها ولا غرامات، ولا تظهر في أي مكان
-export const VOID_WEEKS = ['2026-12-13'];
+export const VOID_WEEKS = ['2026-12-13', '2026-12-19'];
 
 export function allWeeks(template, weeks, now = Date.now(), tz, h) {
   const t = withDefaults(template), cur = currentWeek(t, now, tz, h), out = [];
@@ -122,7 +136,8 @@ export const anomalies = (v, c) => c.tasks.filter((t) => (+((v || {})[t.id]) || 
   - بعدها تصحيح واحد فقط: إن نقصت نقاطه اعتُمد فورًا، وإن زادت عُلّقت الزيادة حتى يقرها المشرف.
   - قرار المشرف: approve أو reject للتصحيح المعلق، وset لأرقام يكتبها بنفسه في أي يوم.
 */
-export function dayInfo(d, logs, decision, c, now = Date.now()) {
+export function dayInfo(d, logs, decision, c0, now = Date.now()) {
+  const c = dayCfg(c0, d);
   const tz = c.tz, dl = dayDeadline(d, tz, c.hour), today = ymdTZ(now, tz, c.hour);
   // بعد الاعتماد النهائي للأسبوع لا يُقبل أي تسجيل جديد، وبعد المهلة لا يُقبل حفظ جديد
   const list = (logs || []).filter((e) => !isStory(e) && !ignoredLog(e) && (!c.finalAt || e.ts <= c.finalAt)).sort((a, b) => a.ts - b.ts);
@@ -182,6 +197,7 @@ export function weekSummary(logs, decisions, c, now = Date.now()) {
   if (r.story) r.total += r.story.pts;
   r.exam = examInfo(decisions, c);
   if (r.exam) r.total += r.exam.pts;
+  r.forfeit = !!((decisions || {}).forfeit && decisions.forfeit.action === 'reject');
   return r;
 }
 

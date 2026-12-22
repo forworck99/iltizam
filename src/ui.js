@@ -1,6 +1,6 @@
 // عناصر واجهة مشتركة
 import { esc, N, dm, dn, add, fmtTime, weekLen, weekLast, isSkip } from './util.js';
-import { LV } from './stats.js';
+import { LV, rankPlayers, isTie, hasWinner } from './stats.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -107,18 +107,18 @@ export function confirmDialog(title, text, ok = 'موافق', cancel = 'إلغا
 // نتائج أسبوع لكل المتسابقين
 export function weekResults(ps, c) {
   if (!ps.length) return '<p class="note">لا تسجيلات في هذا الأسبوع.</p>';
-  const sorted = ps.slice().sort((a, b) => b.r.total - a.r.total);
-  const tie = sorted.length > 1 && sorted[0].r.total === sorted[1].r.total;
+  const sorted = rankPlayers(ps);
+  const tie = isTie(sorted), ff = sorted.some((p) => p.r.forfeit);
   const fin = !!c.finalAt, top = sorted[0];
-  const badge = sorted.length && top.r.total > 0 ? `<button type="button" class="winner ${fin ? 'final' : 'temp'}" aria-label="${tie ? 'تعادل' : 'الفائز ' + esc(top.name)}">
+  const badge = hasWinner(sorted) || tie ? `<button type="button" class="winner ${fin ? 'final' : 'temp'}" aria-label="${tie ? 'تعادل' : 'الفائز ' + esc(top.name)}">
       <span class="medal" aria-hidden="true"><span>${tie ? '🤝' : '🏆'}</span></span>
-      <span class="wtxt"><b>${tie ? 'تعادل' : esc(top.name)}</b><small>${tie ? 'النقاط متساوية' : `${N(top.r.total)} نقطة`}</small></span>
+      <span class="wtxt"><b>${tie ? 'تعادل' : esc(top.name)}</b><small>${tie ? 'النقاط متساوية' : ff ? 'فوز تلقائي' : `${N(top.r.total)} نقطة`}</small></span>
       <span class="wtag">${fin ? '✓ معتمد' : 'مؤقت'}</span></button>` : '';
   // الأيام التي لم تُسجَّل في نتائج أولية: قيد الانتظار
   const waiting = (p) => fin ? [] : p.r.rows.filter((x) => !x.logged && !x.dec && !x.closed).map((x) => x.d);
   const anyWait = !fin && sorted.some((p) => waiting(p).length);
   return `${fin ? '' : '<p class="prelim">📋 نتائج أولية، وتصير نهائية بعد اعتماد المشرف</p>'}${badge}<table><thead><tr><th>الاسم</th><th class="num">النقاط</th>${c.story ? '<th class="num">القصة</th>' : ''}${c.exam ? '<th class="num">الامتحان</th>' : ''}<th class="num">معلق تصحيح</th><th class="num">غرامات</th></tr></thead><tbody>
-    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}</td><td class="num"><b>${N(p.r.total)}</b></td>${c.story ? `<td class="num">${storyCell(p.r.story)}</td>` : ''}${c.exam ? `<td class="num">${examCell(p.r.exam)}</td>` : ''}<td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
+    ${sorted.map((p, i) => `<tr><td>${i === 0 && !tie && sorted.length > 1 ? '🏆 ' : ''}${esc(p.name)}${p.r.forfeit ? ' <span class="fine">(خسارة تلقائية)</span>' : ''}</td><td class="num"><b>${N(p.r.total)}</b></td>${c.story ? `<td class="num">${storyCell(p.r.story)}</td>` : ''}${c.exam ? `<td class="num">${examCell(p.r.exam)}</td>` : ''}<td class="num">${p.r.fixPending ? N(p.r.fixPending) : '–'}</td><td class="num ${p.r.fines ? 'fine' : ''}">${N(p.r.fines)}</td></tr>`).join('')}</tbody></table>
     ${sorted.map((p) => `<div class="mini"><b>${esc(p.name)}</b><div class="strip sm">${weekDaysOf(c).map((d) => { const x = p.r.rows.find((k) => k.d === d); return !fin && x && !x.logged && !x.dec && !x.closed ? `<span class="wait" title="${esc(dn(d))}: قيد الانتظار">⏳</span>` : `<span class="${lvClass(x)}" title="${esc(dn(d))}">${x && (x.logged || x.dec) ? N(x.s.total || x.latePending) : '–'}</span>`; }).join('')}</div>${waiting(p).length ? `<p class="note">⏳ قيد الانتظار: ${waiting(p).map((d) => esc(dn(d))).join('، ')}</p>` : ''}</div>`).join('')}
     ${anyWait ? '<p class="note">الأيام التي ما زالت في مهلتها قيد الانتظار حتى تُسجَّل أو تنتهي مهلتها.</p>' : ''}
     <p class="note">${tie ? 'تعادل في النقاط. ' : ''}مجموع الرهان والغرامات: ${N(ps.reduce((a, p) => a + (+c.bet || 0) + p.r.fines, 0))}</p>`;
@@ -138,9 +138,44 @@ export function examCell(s) {
 }
 const weekDaysOf = (c) => [...Array(weekLen(c.weekStart))].map((_, i) => add(c.weekStart, i)).filter((d) => !isSkip(d));
 
+// قواعد الخطة 8: مجموعات قصيرة بترقيم متصل
+function rules8(c) {
+  const g = (title, items, start) => `<h3 class="rgroup">${title}</h3><ol class="rules" start="${start}">${items.map((x) => `<li>${x}</li>`).join('')}</ol>`;
+  const A = [
+    'الأسبوع من <b>الثلاثاء</b> إلى <b>الاثنين</b>، ويبدأ يوم كل متسابق الساعة 12 منتصف الليل بتوقيت بلده.',
+    'الاثنين <b>يوم راحة</b>: يكفي فيه الحد الأدنى، ولا يُحسب ما زاد عليه.',
+    'يُسجَّل كل يوم خلال <b>24 ساعة</b> بعد نهايته، ثم يُغلق إلى الأبد: نقاطه صفر، وعليه غرامتا التأخر والحد الأدنى.',
+    'بعد الحفظ تتجمّد النتائج: تعديل حر لمدة 30 دقيقة، ثم تصحيح واحد، النقص فيه يُقبل فورًا، والزيادة بسببٍ وموافقة المشرف.',
+    'لا قضاء: كل يوم صفحة مستقلة.',
+  ];
+  const B = [
+    'أذكار الصباح قبل <b>طلوع الشمس</b>، وأذكار المساء قبل مضيّ <b>ساعة على الغروب</b>. والنائم معذور حتى يستيقظ، وله <b>نصف ساعة</b> بعد استيقاظه، وما فات ذلك لا يُحسب.',
+    'القيام بين العشاء والفجر، بحزب كل يوم مع حفظه، من حزب «سبّح» صعودًا بالترتيب. وصاحب العذر من الصلاة يقرأ ورده، ويُحسب له كاملًا.',
+    'البقرة تُقرأ <b>بصوت مسموع</b>، ولا تُحسب القراءة بلا صوت.',
+    `امتحان آخر الأسبوع في الأحزاب الستة المحفوظة، والراسب يُخصم منه <b>${N(c.exam || 100)}</b> نقطة.`,
+    'الإنجليزية: شادوينغ وكتابة وقراءة، 10 دقائق لكل منها. والرياضة يختار كل متسابق تمارينه.',
+  ];
+  const C = [
+    'لا يُحسب ما زاد على الحد الكامل.',
+    `مكافأة ${N(c.bonusMid)} للمتوسط و${N(c.bonusFull)} للكامل، إذا بلغت كل المهام المستوى نفسه.`,
+    `غرامة النقص عن الأدنى <b>${N(c.penMin)}</b>، وغرامة التأخر <b>${N(c.penLate)}</b>، وكلتاهما تُضاف إلى الرهان.`,
+    'فائز الأسبوع يأخذ الرهان والغرامات كلها.',
+    `التحدي ${N(c.minWeeks || 10)} أسابيع على الأقل، ومن توقف قبلها خسر المبلغ المرهون (${N(c.deposit || 60000)}) لصاحبه.`,
+    `من تأخر ${N(c.payDays || 3)} أيام عن الدفع بعد نهاية الأسبوع يُعدّ منسحبًا.`,
+  ];
+  const D = [
+    'من طلب من صاحبه أن <b>يسامحه</b> أو يتسامح معه، خسر الأسبوع فورًا، وفاز صاحبه.',
+    'ومن <b>تعاطف</b> مع صاحبه، خسر الأسبوع كذلك، وذهبت الجائزة كلها لصاحبه.',
+  ];
+  let n = 1;
+  const out = [['🕐 الوقت', A], ['📿 العبادات', B], ['⚖️ النقاط والرهان', C], ['🛑 الخسارة التلقائية', D]].map(([t, l]) => { const h = g(t, l, n); n += l.length; return h; });
+  return out.join('');
+}
 export function rulesCard(c) {
   const v5 = +c.plan >= 5, p5 = +c.plan === 5, p6 = +c.plan >= 6;
-  return `<table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}${c.exam ? `<tr><td>امتحان آخر الأسبوع<br><span class="note">مرة في الأسبوع</span></td><td class="num" colspan="3">خصم ${N(c.exam)} على الراسب</td></tr>` : ''}${c.story ? `<tr><td>حفظ قصة<br><span class="note">مرة في الأسبوع</span></td><td class="num" colspan="3">${N(c.story)} نقطة، أو خصم ${N(c.story)}</td></tr>` : ''}</tbody></table>
+  const table = `<table><thead><tr><th>المهمة</th><th class="num">الأدنى</th><th class="num">المتوسط</th><th class="num">الكامل</th></tr></thead><tbody>${c.tasks.map((t) => `<tr><td>${esc(t.name)}<br><span class="note">${N(t.pts)} ${+t.pts === 1 ? 'نقطة' : 'نقاط'} لكل ${+t.per === 1 ? '' : N(t.per) + ' '}${esc(t.unit)}</span></td><td class="num">${N(t.min)}</td><td class="num">${N(t.mid)}</td><td class="num">${N(t.full)}</td></tr>`).join('')}${c.exam ? `<tr><td>امتحان آخر الأسبوع<br><span class="note">مرة في الأسبوع</span></td><td class="num" colspan="3">خصم ${N(c.exam)} على الراسب</td></tr>` : ''}${c.story ? `<tr><td>حفظ قصة<br><span class="note">مرة في الأسبوع</span></td><td class="num" colspan="3">${N(c.story)} نقطة، أو خصم ${N(c.story)}</td></tr>` : ''}</tbody></table>`;
+  if (+c.plan >= 8) return table + rules8(c);
+  return `${table}
   <ol class="rules">
     <li>مكافأة المتوسط ${N(c.bonusMid)} نقطة، ومكافأة الكامل ${N(c.bonusFull)} نقطة، إذا بلغت كل المهام المستوى نفسه.</li>
     <li>أقصى ما يُحسب لكل مهمة هو حدها الكامل، وما زاد عليه لا يُحسب.</li>
