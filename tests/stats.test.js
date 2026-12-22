@@ -202,7 +202,7 @@ test('أسبوع الثلاثاء يُفتح مبكرًا لأن ما قبله �
 test('الخطة 8: أذكار الصباح والمساء، ويوم الراحة، والخسارة التلقائية', async () => {
   const { dayCfg, rankPlayers, isTie, hasWinner } = await import('../src/stats.js');
   const c = Object.assign(cfgForWeek('2026-12-22', C, {}), { tz: 'America/Los_Angeles', hour: 0 });
-  assert.equal(c.plan, 8); assert.equal(c.tasks.length, 11); assert.equal(c.bet, 20000);
+  assert.equal(c.plan, 9); assert.equal(c.tasks.length, 11); assert.equal(c.tasks.find((t) => t.id === 'pl').full, 10); assert.equal(c.bet, 20000);
   assert.equal(c.tasks[0].id, 'am'); assert.ok(c.tasks.some((t) => t.id === 'pm' && t.min === 3 && t.mid === 5 && t.full === 7));
   const full = Object.fromEntries(c.tasks.map((t) => [t.id, t.full]));
   const r = dayCfg(c, '2026-12-28');

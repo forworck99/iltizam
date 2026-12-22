@@ -53,7 +53,9 @@ export const V8_FROM = '2026-12-22';
 const AZK = (id, name) => ({ id, name, unit: 'دقيقة', min: 3, mid: 5, full: 7, per: 1, pts: 1 });
 export const V8_TASKS = [AZK('am', 'أذكار الصباح'), ...V7_TASKS.slice(0, 6), AZK('pm', 'أذكار المساء'), ...V7_TASKS.slice(6)];
 export const V8 = Object.assign({}, V7, { tasks: V8_TASKS, plan: 8, rest: 1 });
-export const PLANS = [[V5_FROM, V5], [V6_FROM, V6], [V6_FROM, V7], [V8_FROM, V8]];
+// الخطة 9: التخطيط ومراجعة الأخطاء 10 دقائق فقط
+export const V9 = Object.assign({}, V8, { plan: 9, tasks: V8_TASKS.map((t) => (t.id === 'pl' ? Object.assign({}, t, { min: 3, mid: 5, full: 10 }) : t)) });
+export const PLANS = [[V5_FROM, V5], [V6_FROM, V6], [V6_FROM, V7], [V8_FROM, V8], [V8_FROM, V9]];
 
 // يوم الراحة (آخر يوم في الأسبوع): يكفي فيه الحد الأدنى، ولا يُحسب ما زاد عليه ولا مكافأة
 export const isRest = (c, d) => !!c.rest && d === weekLast(c.weekStart);
