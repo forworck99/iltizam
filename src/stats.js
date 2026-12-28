@@ -163,9 +163,10 @@ export function dayInfo(d, logs, decision, c0, now = Date.now()) {
   }
   if (dec && dec.action === 'set') { used = dec.v || {}; counted = score(used, c); fixPending = 0; }
   else if (fixPending && dec) { if (dec.action === 'approve') { used = fix.v; counted = fixS; } fixPending = 0; }
-  const has = logged || (dec && dec.action === 'set');
-  const below = has ? d < today && counted.l === 0 : late;
-  const fines = (below ? +c.penMin || 0 : 0) + (late ? +c.penLate || 0 : 0);
+  const set = !!(dec && dec.action === 'set'), has = logged || set;
+  // تعديل المشرف يحسم اليوم: لا غرامة تأخر، وغرامة الأدنى فقط إن بقي دون الأدنى بعد تعديله
+  const below = set ? counted.l === 0 : has ? d < today && counted.l === 0 : late;
+  const fines = (below ? +c.penMin || 0 : 0) + (late && !set ? +c.penLate || 0 : 0);
   return {
     d, logged, late, first, base, fix, used, s: counted, counted: has, baseS, fixS, fixAuto, fixPending, latePending: 0,
     dec, deadline: dl, editUntil, editable: logged && now <= editUntil, canFix: logged && now > editUntil && !fix,

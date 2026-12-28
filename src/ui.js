@@ -74,7 +74,7 @@ export function levelPill(x) {
 // حالة اليوم بكلمات قصيرة
 export function dayBadges(x) {
   const b = [];
-  if (x.late) b.push('<span class="tag red">انتهت المهلة دون تسجيل</span>');
+  if (x.late && !(x.dec && x.dec.action === 'set')) b.push('<span class="tag red">انتهت المهلة دون تسجيل</span>');
   if (x.fixPending) b.push(`<span class="tag hold">${N(x.fixPending)} نقطة معلقة (تصحيح)</span>`);
   if (x.fixAuto) b.push('<span class="tag">صُحّح بالنقص</span>');
   if (x.dec) b.push(`<span class="tag ok">${x.dec.action === 'approve' ? 'اعتمده المشرف' : x.dec.action === 'reject' ? 'رفضه المشرف' : 'عدّله المشرف'}</span>`);
@@ -159,6 +159,7 @@ function rules8(c) {
     'لا يُحسب ما زاد على الحد الكامل.',
     `مكافأة ${N(c.bonusMid)} للمتوسط و${N(c.bonusFull)} للكامل، إذا بلغت كل المهام المستوى نفسه.`,
     `غرامة النقص عن الأدنى <b>${N(c.penMin)}</b>، وغرامة التأخر <b>${N(c.penLate)}</b>، وكلتاهما تُضاف إلى الرهان.`,
+    'إذا عدّل المشرف يومًا، حُسبت غرامته على نتيجته بعد التعديل: غرامة الأدنى فقط إن بقي دونه، ولا غرامة تأخر.',
     'فائز الأسبوع يأخذ الرهان والغرامات كلها.',
     `التحدي ${N(c.minWeeks || 10)} أسابيع على الأقل، ومن توقف قبلها خسر المبلغ المرهون (${N(c.deposit || 60000)}) لصاحبه.`,
     `من تأخر ${N(c.payDays || 3)} أيام عن الدفع بعد نهاية الأسبوع يُعدّ منسحبًا.`,

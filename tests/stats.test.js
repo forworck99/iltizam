@@ -90,12 +90,12 @@ test('كل متسابق بتوقيت بلده', () => {
   assert.equal(dayInfo('2026-11-29', [], null, W, Date.UTC(2026, 11, 1, 6, 1)).closed, false);
 });
 
-test('تعديل المشرف يعتمد أرقامه، وتبقى غرامة التأخر', () => {
+test('تعديل المشرف يعتمد أرقامه، ويلغي غرامة التأخر', () => {
   const d = '2026-11-29', dl = dayDeadline(d);
   const x = dayInfo(d, [log(d, LOW, dl - MIN)], { action: 'set', v: MID }, W, dl + 3600e3);
   assert.equal(x.s.total, 68); assert.equal(x.fines, 0);
   const y = dayInfo(d, [], { action: 'set', v: MID }, W, dl + 3600e3);
-  assert.equal(y.s.total, 68); assert.equal(y.fines, W.penLate);
+  assert.equal(y.s.total, 68); assert.equal(y.fines, 0);
 });
 
 test('ملخص الأسبوع ونسخة إعدادات كل أسبوع', () => {
@@ -234,4 +234,18 @@ test('حفظ قبل إضافة البقرة يبقى قابلًا للتعديل
   const x = dayInfo('2026-12-19', [a], null, c, pst('2026-12-19', 8));
   assert.equal(x.editable, true);
   assert.equal(dayInfo('2026-12-19', [a, b], null, c, pst('2026-12-19', 10)).s.l, 3);
+});
+
+test('تعديل المشرف يلغي الغرامات إن بلغ الأدنى، ويُبقي غرامة الأدنى فقط إن لم يبلغه', () => {
+  const c = Object.assign(cfgForWeek('2026-12-22', C, {}), { tz: 'America/Los_Angeles', hour: 0 });
+  const minV = Object.fromEntries(c.tasks.map((t) => [t.id, t.min]));
+  const later = pst('2026-12-27', 12);
+  // لم يسجّل اليوم، ثم عدّله المشرف إلى الأدنى
+  assert.equal(dayInfo('2026-12-23', [], null, c, later).fines, 7500);
+  assert.equal(dayInfo('2026-12-23', [], { action: 'set', v: minV }, c, later).fines, 0);
+  assert.equal(dayInfo('2026-12-23', [], { action: 'set', v: { am: 3 } }, c, later).fines, 5000);
+  // سجّل دون الأدنى، ثم رفعه المشرف
+  const low = log('2026-12-23', { am: 1 }, pst('2026-12-23', 20));
+  assert.equal(dayInfo('2026-12-23', [low], null, c, later).fines, 5000);
+  assert.equal(dayInfo('2026-12-23', [low], { action: 'set', v: minV }, c, later).fines, 0);
 });
