@@ -218,7 +218,12 @@ export function examInfo(decisions, c) {
 }
 
 // حفظ خاطئ بأصفار ليوم السبت 19/12 عند نونو قبل فتح الأسبوع الجديد لها: يُتجاهل، فتسجّل يومها من جديد
-export const ignoredLog = (e) => !!e && e.date === '2026-12-19' && /نونو|nono/i.test(e.name || '') && (e.ts || Infinity) < Date.parse('2026-12-19T07:37:30Z');
+// حفظ يُمسح بطلب المشرف: [اليوم، اسم المتسابق، يُتجاهل ما حُفظ قبل هذا الوقت]
+export const IGNORED_LOGS = [
+  ['2026-12-19', /نونو|nono/i, '2026-12-19T07:37:30Z'], // حفظ خاطئ بأصفار
+  ['2026-12-28', /سيد|sidi/i, '2026-12-29T08:22:34Z'], // تجربة الاحتفال: الاثنين يعود كأنه لم يُسجَّل
+];
+export const ignoredLog = (e) => !!e && IGNORED_LOGS.some(([d, re, t]) => e.date === d && re.test(e.name || '') && (e.ts || Infinity) < Date.parse(t));
 
 export function storyInfo(logs, decisions, c, now = Date.now()) {
   const P = +c.story || 0;
