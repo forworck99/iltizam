@@ -1,10 +1,13 @@
 // واجهة المتسابق: يسجّل يومه بالأزرار، ويرى نقاطه بدقة، ويطلب تصحيحًا واحدًا عند الحاجة
 import { esc, N, add, dm, dn, ymdTZ, dayStart, fmtDur, fmtClock, weekStartOf, TZ, DEVICE_TZ, zoneName, hourLabel, DAY_HOUR, weekLast, nextWeek, isSkip } from './util.js';
 import { withDefaults, cfgForWeek, currentWeek, weekDays, weekEnd, weekSummary, dayInfo, groupBy, allWeeks, streak, score, LV, EDIT_MIN, STORY_NOTE, resultsAt, V6_FROM, dayCfg, rankPlayers, hasWinner } from './stats.js';
-import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, EXAM_TXT } from './ui.js';
+import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill, dayBadges, confirmDialog, weekResults, overallBoard, weekLabel, dayLabel, STORY_TXT, EXAM_TXT, celebrate } from './ui.js';
 
 const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
 const taskLv = (t, x) => (x >= +t.full ? 3 : x >= +t.mid ? 2 : x >= +t.min ? 1 : 0);
+
+// احتفال النتيجة الكاملة (تجربة: لسيدية فقط)
+const CELEB = { img: 'img/celebrate.jpg', who: /سيد|sidi/i };
 export const hizb = (n) => {
   n = Math.max(0, Math.floor(+n || 0)); if (!n) return '';
   const h = Math.floor(n / 8), r = n % 8;
@@ -257,6 +260,7 @@ export function startPlayer(store, user, main) {
       if (kind === 'log') memSet(d, {});
       toast(navigator.onLine === false ? '⏳ حُفظ على جهازك، ويُرفع عند الاتصال' : '✅ تم الحفظ');
       render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (kind === 'log' && score(v, c).l === 3 && CELEB.who.test(st.me.name || '')) setTimeout(() => celebrate(CELEB), 350);
       try { await p; } catch (e) { st.saved = null; toast(errMsg(e)); render(); }
     };
     bindSlider($('#sv'), async () => {

@@ -225,18 +225,34 @@ if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
   const w = e.target.closest && e.target.closest('.winner');
   if (!w) return;
   w.classList.remove('pop'); void w.offsetWidth; w.classList.add('pop');
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const r = w.getBoundingClientRect();
-  for (let i = 0; i < 28; i++) {
+  burst(r.left + r.width / 2, r.top + r.height / 2, 28);
+});
+function burst(x, y, n, spread = 1) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < n; i++) {
     const p = document.createElement('i');
     p.className = 'confetti';
-    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 90;
-    p.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;background:${COLORS[i % COLORS.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d - 40}px;--r:${Math.random() * 540}deg`;
+    const a = Math.random() * Math.PI * 2, d = (60 + Math.random() * 90) * spread;
+    p.style.cssText = `left:${x}px;top:${y}px;background:${COLORS[i % COLORS.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d - 40}px;--r:${Math.random() * 540}deg`;
     document.body.appendChild(p);
     setTimeout(() => p.remove(), 1100);
   }
   if (navigator.vibrate) try { navigator.vibrate([10, 40, 10]); } catch { /* لا شيء */ }
-});
+}
+
+// احتفال بالنتيجة الكاملة: صورة أو فيديو مع عبارة تشجيعية، ويُغلق باللمس
+export function celebrate({ img, video, title = '🎉 نتيجة كاملة!', text = 'ما شاء الله، بارك الله في همّتك' } = {}) {
+  const box = document.createElement('div');
+  box.className = 'celebrate';
+  box.innerHTML = `<div class="cbox" role="dialog" aria-label="${esc(title)}">${video ? `<video src="${esc(video)}" autoplay muted playsinline loop></video>` : img ? `<img src="${esc(img)}" alt="">` : '<div class="cemoji">🏆</div>'}<h2>${esc(title)}</h2><p>${esc(text)}</p><button class="wide">الحمد لله</button></div>`;
+  const close = () => box.remove();
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('button')) close(); });
+  document.body.appendChild(box);
+  const r = box.querySelector('.cbox').getBoundingClientRect();
+  burst(innerWidth / 2, r.top + 40, 40, 1.6);
+  setTimeout(() => burst(innerWidth / 2, r.top + r.height / 2, 30, 1.3), 450);
+}
 
 // الترتيب العام للتحدي كله: تشريفي بلا مبلغ
 export function overallBoard(totals, weeksN) {
