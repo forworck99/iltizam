@@ -6,8 +6,8 @@ import { $, $$, toast, errMsg, slider, bindSlider, rulesCard, lvClass, levelPill
 const taskPts = (t, x) => Math.floor(Math.max(0, +x || 0) / (+t.per || 1)) * (+t.pts || 0);
 const taskLv = (t, x) => (x >= +t.full ? 3 : x >= +t.mid ? 2 : x >= +t.min ? 1 : 0);
 
-// احتفال النتيجة الكاملة (تجربة: لسيدية فقط)
-const CELEB = { img: 'img/celebrate.jpg', who: /سيد|sidi/i };
+// احتفال النتيجة الكاملة: متوقف حتى تُرسل صورة أو فيديو جديد (ضع مثلًا { img: 'img/x.jpg', who: /./ })
+const CELEB = null;
 export const hizb = (n) => {
   n = Math.max(0, Math.floor(+n || 0)); if (!n) return '';
   const h = Math.floor(n / 8), r = n % 8;
@@ -260,7 +260,7 @@ export function startPlayer(store, user, main) {
       if (kind === 'log') memSet(d, {});
       toast(navigator.onLine === false ? '⏳ حُفظ على جهازك، ويُرفع عند الاتصال' : '✅ تم الحفظ');
       render(); window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (kind === 'log' && score(v, c).l === 3 && CELEB.who.test(st.me.name || '')) setTimeout(() => celebrate(CELEB), 350);
+      if (CELEB && kind === 'log' && score(v, c).l === 3 && CELEB.who.test(st.me.name || '')) setTimeout(() => celebrate(CELEB), 350);
       try { await p; } catch (e) { st.saved = null; toast(errMsg(e)); render(); }
     };
     bindSlider($('#sv'), async () => {
